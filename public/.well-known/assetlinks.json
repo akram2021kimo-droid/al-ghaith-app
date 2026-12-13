@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "studio.ai.my_accounting_app5660.twa",
+      "sha256_cert_fingerprints": [
+        "F0:AD:24:D4:65:44:53:6C:ED:DC:90:4A:02:90:B8:1F:B2:5C:47:33:31:CE:86:94:ED:24:43:E2:83:6D:A2:3A"
+      ]
+    }
+  }
+]

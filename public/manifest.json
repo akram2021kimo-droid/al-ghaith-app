@@ -1,0 +1,50 @@
+{
+  "id": "./",
+  "name": "الغيث — اداره حسابات المتجر الإلكتروني",
+  "short_name": "الغيث",
+  "description": "برنامج الغيث المحاسبي لإدارة الطلبات والموردين والسداد والصندوق والتقارير والعمل دون اتصال.",
+  "start_url": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "fullscreen", "minimal-ui"],
+  "background_color": "#F5F7FA",
+  "theme_color": "#0f766e",
+  "lang": "ar",
+  "dir": "rtl",
+  "orientation": "portrait-primary",
+  "scope": "./",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    {
+      "src": "./app-icon-192-v2.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./app-icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./app-icon-maskable-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "./app-icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "form_factor": "narrow"
+    },
+    {
+      "src": "./app-icon-512-v2.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "form_factor": "wide"
+    }
+  ]
+}

@@ -1,0 +1,359 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicitly authorized admin user record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "AdminCode": {
+      "title": "AdminCode",
+      "description": "Admin-only record containing the plain activation code for management and copying.",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codePlain": { "type": "string", "minLength": 6, "maxLength": 64 },
+        "subscriberName": { "type": "string", "maxLength": 120 },
+        "durationDays": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "used", "revoked"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeHash", "codePlain", "subscriberName", "durationDays", "status", "createdAt", "updatedAt"]
+    },
+    "ActivationCode": {
+      "title": "ActivationCode",
+      "description": "Hashed activation code document validated atomically on redemption.",
+      "type": "object",
+      "properties": {
+        "codeHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "durationDays": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "used", "revoked"] },
+        "assignedUid": { "type": "string", "maxLength": 128 },
+        "assignedEmail": { "type": "string", "maxLength": 200 },
+        "boundDeviceId": { "type": "string", "maxLength": 128 },
+        "subscriberName": { "type": "string", "maxLength": 120 },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["codeHash", "durationDays", "status", "assignedUid", "assignedEmail", "boundDeviceId", "subscriberName", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "User subscription bound to a verified UID and Device ID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "activeCodeHash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "subscriberName": { "type": "string", "maxLength": 120 },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "deviceId", "activeCodeHash", "status", "subscriberName", "activatedAt", "expiresAt", "updatedAt"]
+    },
+    "WorkspaceSettings": {
+      "title": "WorkspaceSettings",
+      "description": "Per-user workspace settings such as opening cash balance.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "openingCashBalance": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "openingCashBalance", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Isolated user order line item.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "product": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "imageUrl": { "type": "string", "maxLength": 450000 },
+        "price": { "type": "number" },
+        "quantity": { "type": "number" },
+        "shippingMethod": { "type": "string", "maxLength": 120 },
+        "shippingPrice": { "type": "number" },
+        "total": { "type": "number" },
+        "supplier": { "type": "string", "maxLength": 120 },
+        "costPrice": { "type": "number" },
+        "status": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "collectedToCashbox": { "type": "boolean" },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "customerPhone": { "type": "string", "maxLength": 50 },
+        "customerCity": { "type": "string", "maxLength": 100 },
+        "paymentMethod": { "type": "string", "maxLength": 100 },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["ownerId", "id", "orderNo", "date", "product", "price", "quantity", "shippingMethod", "total", "supplier", "costPrice", "status", "notes", "collectedToCashbox", "createdAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Isolated user supplier entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["ownerId", "id", "name", "createdAt"]
+    },
+    "ShippingCompany": {
+      "title": "ShippingCompany",
+      "description": "Isolated user shipping company entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "defaultPrice": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 32 }
+      },
+      "required": ["ownerId", "id", "name", "defaultPrice", "createdAt"]
+    },
+    "SupplierPayment": {
+      "title": "SupplierPayment",
+      "description": "Isolated user supplier payment voucher.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "voucherNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "orderNo": { "type": "string", "maxLength": 64 },
+        "supplier": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "debit": { "type": "number" },
+        "discount": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "documentImage": { "type": "string", "maxLength": 450000 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["ownerId", "id", "voucherNo", "date", "orderNo", "supplier", "debit", "discount", "paymentMethod", "notes", "createdAt"]
+    },
+    "OrderModification": {
+      "title": "OrderModification",
+      "description": "Isolated user order modification record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "shippingMethod": { "type": "string", "maxLength": 120 },
+        "shippingPrice": { "type": "number" },
+        "supplierAmount": { "type": "number" },
+        "cashboxRemaining": { "type": "number" },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["ownerId", "id", "orderNo", "date", "reason", "shippingMethod", "shippingPrice", "supplierAmount", "cashboxRemaining", "supplierName", "notes", "createdAt"]
+    },
+    "OrderReturn": {
+      "title": "OrderReturn",
+      "description": "Isolated user order return record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "orderNo": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "date": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "shippingMethod": { "type": "string", "maxLength": 120 },
+        "returnShippingPrice": { "type": "number" },
+        "supplierAmount": { "type": "number" },
+        "cashboxRemaining": { "type": "number" },
+        "supplierName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["ownerId", "id", "orderNo", "date", "reason", "shippingMethod", "returnShippingPrice", "supplierAmount", "cashboxRemaining", "supplierName", "notes", "createdAt"]
+    },
+    "ManualCashboxEntry": {
+      "title": "ManualCashboxEntry",
+      "description": "Isolated user manual cashbox ledger entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["in", "out"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["ownerId", "id", "date", "type", "category", "amount", "reference", "notes", "createdAt"]
+    },
+    "UserBackup": {
+      "title": "UserBackup",
+      "description": "Encrypted per-user cloud backup snapshot tied to user email and UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "ciphertext": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "iv": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "salt": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "version": { "type": "integer" },
+        "autoSyncEnabled": { "type": "boolean" },
+        "ordersCount": { "type": "integer" },
+        "suppliersCount": { "type": "integer" },
+        "paymentsCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "ciphertext", "iv", "salt", "version", "autoSyncEnabled", "ordersCount", "suppliersCount", "paymentsCount", "updatedAt"]
+    },
+    "UserSecurity": {
+      "title": "UserSecurity",
+      "description": "Per-user salted PBKDF2 PIN hash and lock configuration.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "pinEnabled": { "type": "boolean" },
+        "pinHash": { "type": "string", "maxLength": 128 },
+        "pinSalt": { "type": "string", "maxLength": 64 },
+        "lastRecoveryTokenHash": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "pinEnabled", "pinHash", "pinSalt", "lastRecoveryTokenHash", "updatedAt"]
+    },
+    "AdminPinRecovery": {
+      "title": "AdminPinRecovery",
+      "description": "Admin-only record of the latest one-time PIN recovery code issued for a subscriber.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "subscriberName": { "type": "string", "maxLength": 120 },
+        "tokenPlain": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "tokenHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "used", "revoked"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "subscriberName", "tokenPlain", "tokenHash", "status", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "PinRecoveryToken": {
+      "title": "PinRecoveryToken",
+      "description": "Hashed one-time temporary PIN recovery token with server-enforced 15-minute expiry.",
+      "type": "object",
+      "properties": {
+        "tokenHash": { "type": "string", "minLength": 16, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "used", "revoked"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "usedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["tokenHash", "uid", "email", "status", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Global admin-controlled flag determining whether app updates are enabled for users.",
+      "type": "object",
+      "properties": {
+        "updatesEnabled": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatesEnabled", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Explicitly authorized admin records."
+    },
+    "/adminCodes/{codeHash}": {
+      "schema": { "$ref": "#/entities/AdminCode" },
+      "description": "Admin-only plain code registry for hidden Admin Panel."
+    },
+    "/activationCodes/{codeHash}": {
+      "schema": { "$ref": "#/entities/ActivationCode" },
+      "description": "Hashed activation codes redeemed atomically by subscribers."
+    },
+    "/subscriptions/{userId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Active or revoked user subscriptions bound to UID and Device ID."
+    },
+    "/userBackups/{userId}": {
+      "schema": { "$ref": "#/entities/UserBackup" },
+      "description": "Encrypted cloud backup snapshot isolated per verified subscriber."
+    },
+    "/userSecurity/{userId}": {
+      "schema": { "$ref": "#/entities/UserSecurity" },
+      "description": "Per-user hashed app PIN lock configuration."
+    },
+    "/adminPinRecovery/{userId}": {
+      "schema": { "$ref": "#/entities/AdminPinRecovery" },
+      "description": "Admin-only plain temporary PIN recovery token registry."
+    },
+    "/pinRecoveryTokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/PinRecoveryToken" },
+      "description": "Hashed one-time PIN recovery tokens verified atomically on redemption."
+    },
+    "/workspaces/{userId}/meta/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSettings" },
+      "description": "Isolated workspace settings per subscriber."
+    },
+    "/workspaces/{userId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Isolated orders subcollection per subscriber."
+    },
+    "/workspaces/{userId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Isolated suppliers subcollection per subscriber."
+    },
+    "/workspaces/{userId}/shippingCompanies/{companyId}": {
+      "schema": { "$ref": "#/entities/ShippingCompany" },
+      "description": "Isolated shipping companies subcollection per subscriber."
+    },
+    "/workspaces/{userId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/SupplierPayment" },
+      "description": "Isolated supplier payments subcollection per subscriber."
+    },
+    "/workspaces/{userId}/modifications/{modId}": {
+      "schema": { "$ref": "#/entities/OrderModification" },
+      "description": "Isolated order modifications subcollection per subscriber."
+    },
+    "/workspaces/{userId}/returns/{returnId}": {
+      "schema": { "$ref": "#/entities/OrderReturn" },
+      "description": "Isolated returns subcollection per subscriber."
+    },
+    "/workspaces/{userId}/manualCashbox/{entryId}": {
+      "schema": { "$ref": "#/entities/ManualCashboxEntry" },
+      "description": "Isolated manual cashbox entries subcollection per subscriber."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Shared system settings controlled by admin (e.g., updateControl)."
+    }
+  }
+}

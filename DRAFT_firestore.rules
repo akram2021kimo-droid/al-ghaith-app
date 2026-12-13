@@ -1,0 +1,641 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'akram2021kimo@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function hasActiveSubscription(userId) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/subscriptions/$(userId)) &&
+        get(/databases/$(database)/documents/subscriptions/$(userId)).data.status == 'active' &&
+        get(/databases/$(database)/documents/subscriptions/$(userId)).data.expiresAt > request.time
+      );
+    }
+
+    // Entity validators
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAdminCode(data, codeHash) {
+      return data.keys().hasAll(['codeHash', 'codePlain', 'subscriberName', 'durationDays', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['codeHash', 'codePlain', 'subscriberName', 'durationDays', 'status', 'createdAt', 'updatedAt']) &&
+        data.codeHash == codeHash &&
+        data.codePlain is string && data.codePlain.size() >= 6 && data.codePlain.size() <= 64 &&
+        data.subscriberName is string && data.subscriberName.size() <= 120 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        data.status in ['active', 'used', 'revoked'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivationCode(data, codeHash) {
+      return data.keys().hasAll([
+          'codeHash', 'durationDays', 'status', 'assignedUid', 'assignedEmail',
+          'boundDeviceId', 'subscriberName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'codeHash', 'durationDays', 'status', 'assignedUid', 'assignedEmail',
+          'boundDeviceId', 'subscriberName', 'activatedAt', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.codeHash == codeHash &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 3650 &&
+        data.status in ['active', 'used', 'revoked'] &&
+        data.assignedUid is string && data.assignedUid.size() <= 128 &&
+        data.assignedEmail is string && data.assignedEmail.size() <= 200 &&
+        data.boundDeviceId is string && data.boundDeviceId.size() <= 128 &&
+        data.subscriberName is string && data.subscriberName.size() <= 120 &&
+        (!('activatedAt' in data) || data.activatedAt is timestamp) &&
+        (!('expiresAt' in data) || data.expiresAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscription(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'deviceId', 'activeCodeHash', 'status',
+          'subscriberName', 'activatedAt', 'expiresAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'deviceId', 'activeCodeHash', 'status',
+          'subscriberName', 'activatedAt', 'expiresAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() <= 200 &&
+        data.deviceId is string && data.deviceId.size() <= 128 &&
+        data.activeCodeHash is string && isValidId(data.activeCodeHash) &&
+        data.status in ['active', 'revoked'] &&
+        data.subscriberName is string && data.subscriberName.size() <= 120 &&
+        data.activatedAt is timestamp &&
+        data.expiresAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isRedeemingValidCode(userId) {
+      let codeHash = incoming().activeCodeHash;
+      return incoming().status == 'active' &&
+        incoming().deviceId.size() >= 8 &&
+        incoming().activatedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/activationCodes/$(codeHash)) &&
+        get(/databases/$(database)/documents/activationCodes/$(codeHash)).data.status == 'active' &&
+        get(/databases/$(database)/documents/activationCodes/$(codeHash)).data.boundDeviceId == '' &&
+        getAfter(/databases/$(database)/documents/activationCodes/$(codeHash)).data.status == 'used' &&
+        getAfter(/databases/$(database)/documents/activationCodes/$(codeHash)).data.assignedUid == userId &&
+        getAfter(/databases/$(database)/documents/activationCodes/$(codeHash)).data.boundDeviceId == incoming().deviceId &&
+        incoming().expiresAt == getAfter(/databases/$(database)/documents/activationCodes/$(codeHash)).data.expiresAt;
+    }
+
+    function isValidWorkspaceSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'openingCashBalance', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'openingCashBalance', 'updatedAt']) &&
+        data.ownerId == userId &&
+        data.openingCashBalance is number &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrderItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'orderNo', 'date', 'product', 'price', 'quantity',
+          'shippingMethod', 'total', 'supplier', 'costPrice', 'status',
+          'notes', 'collectedToCashbox', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'orderNo', 'date', 'product', 'imageUrl', 'price', 'quantity',
+          'shippingMethod', 'shippingPrice', 'total', 'supplier', 'costPrice', 'status',
+          'notes', 'collectedToCashbox', 'customerName', 'customerPhone', 'customerCity',
+          'paymentMethod', 'trackingNumber', 'createdAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.orderNo is string && data.orderNo.size() >= 1 && data.orderNo.size() <= 64 &&
+        data.date is string && data.date.size() <= 32 &&
+        data.product is string && data.product.size() >= 1 && data.product.size() <= 200 &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 450000)) &&
+        data.price is number && data.price >= 0 &&
+        data.quantity is number && data.quantity >= 1 &&
+        data.shippingMethod is string && data.shippingMethod.size() <= 120 &&
+        (!('shippingPrice' in data) || (data.shippingPrice is number && data.shippingPrice >= 0)) &&
+        data.total is number && data.total >= 0 &&
+        data.supplier is string && data.supplier.size() <= 120 &&
+        data.costPrice is number && data.costPrice >= 0 &&
+        data.status is string && data.status.size() <= 64 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.collectedToCashbox is bool &&
+        (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 150)) &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 50)) &&
+        (!('customerCity' in data) || (data.customerCity is string && data.customerCity.size() <= 100)) &&
+        (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 100)) &&
+        (!('trackingNumber' in data) || (data.trackingNumber is string && data.trackingNumber.size() <= 100)) &&
+        data.createdAt is number;
+    }
+
+    function isValidSupplier(data, userId) {
+      return data.keys().hasAll(['ownerId', 'id', 'name', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'id', 'name', 'phone', 'notes', 'createdAt']) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+        data.createdAt is string && data.createdAt.size() <= 32;
+    }
+
+    function isValidShippingCompany(data, userId) {
+      return data.keys().hasAll(['ownerId', 'id', 'name', 'defaultPrice', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'id', 'name', 'defaultPrice', 'createdAt']) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.defaultPrice is number && data.defaultPrice >= 0 &&
+        data.createdAt is string && data.createdAt.size() <= 32;
+    }
+
+    function isValidPayment(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'voucherNo', 'date', 'orderNo', 'supplier',
+          'debit', 'discount', 'paymentMethod', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'voucherNo', 'date', 'orderNo', 'supplier',
+          'debit', 'discount', 'paymentMethod', 'notes', 'documentImage', 'createdAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.voucherNo is string && data.voucherNo.size() >= 1 && data.voucherNo.size() <= 64 &&
+        data.date is string && data.date.size() <= 32 &&
+        data.orderNo is string && data.orderNo.size() <= 64 &&
+        data.supplier is string && data.supplier.size() >= 1 && data.supplier.size() <= 120 &&
+        data.debit is number && data.debit >= 0 &&
+        data.discount is number && data.discount >= 0 &&
+        data.paymentMethod is string && data.paymentMethod.size() <= 80 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        (!('documentImage' in data) || (data.documentImage is string && data.documentImage.size() <= 450000)) &&
+        data.createdAt is number;
+    }
+
+    function isValidModification(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'orderNo', 'date', 'reason', 'shippingMethod',
+          'shippingPrice', 'supplierAmount', 'cashboxRemaining', 'supplierName', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'orderNo', 'date', 'reason', 'shippingMethod',
+          'shippingPrice', 'supplierAmount', 'cashboxRemaining', 'supplierName', 'notes', 'createdAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.orderNo is string && data.orderNo.size() >= 1 && data.orderNo.size() <= 64 &&
+        data.date is string && data.date.size() <= 32 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240 &&
+        data.shippingMethod is string && data.shippingMethod.size() <= 120 &&
+        data.shippingPrice is number && data.shippingPrice >= 0 &&
+        data.supplierAmount is number && data.supplierAmount >= 0 &&
+        data.cashboxRemaining is number &&
+        data.supplierName is string && data.supplierName.size() <= 120 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is number;
+    }
+
+    function isValidReturn(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'orderNo', 'date', 'reason', 'shippingMethod',
+          'returnShippingPrice', 'supplierAmount', 'cashboxRemaining', 'supplierName', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'orderNo', 'date', 'reason', 'shippingMethod',
+          'returnShippingPrice', 'supplierAmount', 'cashboxRemaining', 'supplierName', 'notes', 'createdAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.orderNo is string && data.orderNo.size() >= 1 && data.orderNo.size() <= 64 &&
+        data.date is string && data.date.size() <= 32 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 240 &&
+        data.shippingMethod is string && data.shippingMethod.size() <= 120 &&
+        data.returnShippingPrice is number && data.returnShippingPrice >= 0 &&
+        data.supplierAmount is number && data.supplierAmount >= 0 &&
+        data.cashboxRemaining is number &&
+        data.supplierName is string && data.supplierName.size() <= 120 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is number;
+    }
+
+    function isValidManualCashbox(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'id', 'date', 'type', 'category', 'amount', 'reference', 'notes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'id', 'date', 'type', 'category', 'amount', 'reference', 'notes', 'createdAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.id is string && isValidId(data.id) &&
+        data.date is string && data.date.size() <= 32 &&
+        data.type in ['in', 'out'] &&
+        data.category is string && data.category.size() <= 80 &&
+        data.amount is number && data.amount > 0 &&
+        data.reference is string && data.reference.size() <= 120 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.createdAt is number;
+    }
+
+    function isValidUserBackup(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'email', 'ciphertext', 'iv', 'salt', 'version',
+          'autoSyncEnabled', 'ordersCount', 'suppliersCount', 'paymentsCount', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'email', 'ciphertext', 'iv', 'salt', 'version',
+          'autoSyncEnabled', 'ordersCount', 'suppliersCount', 'paymentsCount', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.email is string && data.email.size() <= 200 &&
+        data.ciphertext is string && data.ciphertext.size() >= 1 && data.ciphertext.size() <= 900000 &&
+        data.iv is string && data.iv.size() >= 8 && data.iv.size() <= 64 &&
+        data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64 &&
+        data.version is int && data.version == 1 &&
+        data.autoSyncEnabled is bool &&
+        data.ordersCount is int && data.ordersCount >= 0 &&
+        data.suppliersCount is int && data.suppliersCount >= 0 &&
+        data.paymentsCount is int && data.paymentsCount >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserSecurity(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'email', 'pinEnabled', 'pinHash', 'pinSalt', 'lastRecoveryTokenHash', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'email', 'pinEnabled', 'pinHash', 'pinSalt', 'lastRecoveryTokenHash', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.email is string && data.email.size() <= 200 &&
+        data.pinEnabled is bool &&
+        data.pinHash is string && data.pinHash.size() <= 128 &&
+        data.pinSalt is string && data.pinSalt.size() <= 64 &&
+        data.lastRecoveryTokenHash is string && data.lastRecoveryTokenHash.size() <= 128 &&
+        (!data.pinEnabled || (data.pinHash.size() >= 32 && data.pinSalt.size() >= 16)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isConsumingValidPinRecoveryToken(userId) {
+      let tokenHash = incoming().lastRecoveryTokenHash;
+      return tokenHash is string && isValidId(tokenHash) &&
+        exists(/databases/$(database)/documents/pinRecoveryTokens/$(tokenHash)) &&
+        get(/databases/$(database)/documents/pinRecoveryTokens/$(tokenHash)).data.uid == userId &&
+        get(/databases/$(database)/documents/pinRecoveryTokens/$(tokenHash)).data.status == 'active' &&
+        get(/databases/$(database)/documents/pinRecoveryTokens/$(tokenHash)).data.expiresAt > request.time &&
+        getAfter(/databases/$(database)/documents/pinRecoveryTokens/$(tokenHash)).data.status == 'used' &&
+        getAfter(/databases/$(database)/documents/pinRecoveryTokens/$(tokenHash)).data.usedAt == request.time;
+    }
+
+    function isValidAdminPinRecovery(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'subscriberName', 'tokenPlain', 'tokenHash',
+          'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'subscriberName', 'tokenPlain', 'tokenHash',
+          'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() <= 200 &&
+        data.subscriberName is string && data.subscriberName.size() <= 120 &&
+        data.tokenPlain is string && data.tokenPlain.size() >= 6 && data.tokenPlain.size() <= 32 &&
+        data.tokenHash is string && isValidId(data.tokenHash) &&
+        data.status in ['active', 'used', 'revoked'] &&
+        data.expiresAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPinRecoveryToken(data, tokenHash) {
+      return data.keys().hasAll([
+          'tokenHash', 'uid', 'email', 'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'tokenHash', 'uid', 'email', 'status', 'expiresAt', 'usedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.tokenHash == tokenHash &&
+        data.uid is string && isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 200 &&
+        data.status in ['active', 'used', 'revoked'] &&
+        data.expiresAt is timestamp &&
+        (!('usedAt' in data) || data.usedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAppUpdateConfig(data) {
+      return data.keys().hasAll(['updatesEnabled', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['updatesEnabled', 'updatedByUid', 'updatedAt']) &&
+        data.updatesEnabled is bool &&
+        data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    // 1. Admins registry
+    match /admins/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminDoc(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidAdminDoc(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Admin-only plaintext code registry (never readable by subscribers)
+    match /adminCodes/{codeHash} {
+      allow get: if isAdmin() && isValidId(codeHash);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(codeHash) && isValidAdminCode(incoming(), codeHash) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(codeHash) && isValidAdminCode(incoming(), codeHash) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(codeHash);
+    }
+
+    // 3. Hashed activation codes (no list for non-admins; atomic redemption only)
+    match /activationCodes/{codeHash} {
+      allow get: if isAdmin() || (isVerified() && isValidId(codeHash));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(codeHash) && isValidActivationCode(incoming(), codeHash) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (
+        isAdmin() && isValidId(codeHash) && isValidActivationCode(incoming(), codeHash) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+      ) || (
+        isVerified() && isValidId(codeHash) && isValidActivationCode(incoming(), codeHash) &&
+        existing().status == 'active' &&
+        existing().assignedUid == '' &&
+        existing().boundDeviceId == '' &&
+        incoming().status == 'used' &&
+        incoming().assignedUid == request.auth.uid &&
+        incoming().boundDeviceId is string && incoming().boundDeviceId.size() >= 8 && incoming().boundDeviceId.size() <= 128 &&
+        incoming().durationDays == existing().durationDays &&
+        incoming().codeHash == existing().codeHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().activatedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().expiresAt is timestamp &&
+        incoming().expiresAt >= request.time + duration.value(existing().durationDays, 'd') - duration.value(5, 'm') &&
+        incoming().expiresAt <= request.time + duration.value(existing().durationDays, 'd') + duration.value(5, 'm') &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'assignedUid', 'assignedEmail', 'boundDeviceId', 'activatedAt', 'expiresAt', 'updatedAt'
+        ]) &&
+        existsAfter(/databases/$(database)/documents/subscriptions/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.activeCodeHash == codeHash &&
+        getAfter(/databases/$(database)/documents/subscriptions/$(request.auth.uid)).data.status == 'active'
+      );
+      allow delete: if isAdmin() && isValidId(codeHash);
+    }
+
+    // 4. Subscriptions (owner can read own; only admin or atomic code redemption can write)
+    match /subscriptions/{userId} {
+      allow get: if isAdmin() || (isVerified() && isOwner(userId) && isValidId(userId));
+      allow list: if isAdmin();
+      allow create: if (
+        isAdmin() && isValidId(userId) && isValidSubscription(incoming(), userId) && incoming().updatedAt == request.time
+      ) || (
+        isVerified() && isOwner(userId) && isValidId(userId) && isValidSubscription(incoming(), userId) && isRedeemingValidCode(userId)
+      );
+      allow update: if (
+        isAdmin() && isValidId(userId) && isValidSubscription(incoming(), userId) &&
+        incoming().uid == existing().uid && incoming().updatedAt == request.time
+      ) || (
+        isVerified() && isOwner(userId) && isValidId(userId) && isValidSubscription(incoming(), userId) &&
+        incoming().uid == existing().uid && isRedeemingValidCode(userId)
+      ) || (
+        isVerified() && isOwner(userId) && isValidId(userId) && isValidSubscription(incoming(), userId) &&
+        existing().status == 'active' &&
+        existing().deviceId == '' &&
+        existing().expiresAt > request.time &&
+        incoming().uid == existing().uid &&
+        incoming().status == existing().status &&
+        incoming().expiresAt == existing().expiresAt &&
+        incoming().activeCodeHash == existing().activeCodeHash &&
+        incoming().deviceId is string && incoming().deviceId.size() >= 8 && incoming().deviceId.size() <= 128 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['deviceId', 'email', 'updatedAt'])
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 4b. Encrypted per-user cloud backup (strictly isolated to verified owner)
+    match /userBackups/{userId} {
+      allow get: if isVerified() && isOwner(userId) && isValidId(userId) && hasActiveSubscription(userId);
+      allow list: if false;
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId) &&
+        isValidUserBackup(incoming(), userId) && incoming().updatedAt == request.time && hasActiveSubscription(userId);
+      allow update: if isVerified() && isOwner(userId) && isValidId(userId) &&
+        isValidUserBackup(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time && hasActiveSubscription(userId);
+      allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && hasActiveSubscription(userId);
+    }
+
+    // 4c. Per-user hashed PIN lock configuration
+    match /userSecurity/{userId} {
+      allow get: if isAdmin() || (isVerified() && isOwner(userId) && isValidId(userId));
+      allow list: if isAdmin();
+      allow create: if isVerified() && isOwner(userId) && isValidId(userId) &&
+        isValidUserSecurity(incoming(), userId) && incoming().updatedAt == request.time;
+      allow update: if (
+        isAdmin() && isValidId(userId) && isValidUserSecurity(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time
+      ) || (
+        isVerified() && isOwner(userId) && isValidId(userId) &&
+        isValidUserSecurity(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().updatedAt == request.time && (
+          existing().pinEnabled == false ||
+          incoming().lastRecoveryTokenHash == existing().lastRecoveryTokenHash ||
+          isConsumingValidPinRecoveryToken(userId)
+        )
+      );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 4d. Admin-only registry of temporary PIN recovery codes
+    match /adminPinRecovery/{userId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidAdminPinRecovery(incoming(), userId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(userId) && isValidAdminPinRecovery(incoming(), userId) &&
+        incoming().uid == existing().uid && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 4e. Hashed one-time PIN recovery tokens (server-enforced expiry & single-use)
+    match /pinRecoveryTokens/{tokenHash} {
+      allow get: if isAdmin() || (isVerified() && isValidId(tokenHash));
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(tokenHash) && isValidPinRecoveryToken(incoming(), tokenHash) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+        incoming().expiresAt >= request.time + duration.value(5, 'm') &&
+        incoming().expiresAt <= request.time + duration.value(60, 'm');
+      allow update: if (
+        isAdmin() && isValidId(tokenHash) && isValidPinRecoveryToken(incoming(), tokenHash) &&
+        incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+      ) || (
+        isVerified() && isValidId(tokenHash) && isValidPinRecoveryToken(incoming(), tokenHash) &&
+        existing().uid == request.auth.uid &&
+        existing().status == 'active' &&
+        existing().expiresAt > request.time &&
+        incoming().status == 'used' &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().tokenHash == existing().tokenHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().expiresAt == existing().expiresAt &&
+        incoming().usedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/userSecurity/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/userSecurity/$(request.auth.uid)).data.lastRecoveryTokenHash == tokenHash
+      );
+      allow delete: if isAdmin() && isValidId(tokenHash);
+    }
+
+    // 5. Isolated per-user accounting workspaces (requires verified owner + active subscription)
+    match /workspaces/{userId} {
+      match /meta/{docId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) &&
+          isValidWorkspaceSettings(incoming(), userId) && incoming().updatedAt == request.time && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) &&
+          isValidWorkspaceSettings(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) && hasActiveSubscription(userId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(orderId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(orderId) &&
+          isValidOrderItem(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(orderId) &&
+          isValidOrderItem(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(orderId) && hasActiveSubscription(userId);
+      }
+
+      match /suppliers/{supplierId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(supplierId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(supplierId) &&
+          isValidSupplier(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(supplierId) &&
+          isValidSupplier(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(supplierId) && hasActiveSubscription(userId);
+      }
+
+      match /shippingCompanies/{companyId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(companyId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(companyId) &&
+          isValidShippingCompany(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(companyId) &&
+          isValidShippingCompany(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(companyId) && hasActiveSubscription(userId);
+      }
+
+      match /payments/{paymentId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(paymentId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(paymentId) &&
+          isValidPayment(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(paymentId) &&
+          isValidPayment(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(paymentId) && hasActiveSubscription(userId);
+      }
+
+      match /modifications/{modId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(modId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(modId) &&
+          isValidModification(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(modId) &&
+          isValidModification(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(modId) && hasActiveSubscription(userId);
+      }
+
+      match /returns/{returnId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(returnId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(returnId) &&
+          isValidReturn(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(returnId) &&
+          isValidReturn(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(returnId) && hasActiveSubscription(userId);
+      }
+
+      match /manualCashbox/{entryId} {
+        allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(entryId) && hasActiveSubscription(userId);
+        allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
+        allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(entryId) &&
+          isValidManualCashbox(incoming(), userId) && hasActiveSubscription(userId);
+        allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(entryId) &&
+          isValidManualCashbox(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          incoming().id == existing().id && hasActiveSubscription(userId);
+        allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(entryId) && hasActiveSubscription(userId);
+      }
+    }
+
+    // 6. Global shared application config (e.g., updateControl managed by admin)
+    match /appConfig/{configId} {
+      allow get: if isVerified() && isValidId(configId) && configId == 'updateControl';
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(configId) && configId == 'updateControl' &&
+        isValidAppUpdateConfig(incoming()) && incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && configId == 'updateControl' &&
+        isValidAppUpdateConfig(incoming()) && incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['updatesEnabled', 'updatedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

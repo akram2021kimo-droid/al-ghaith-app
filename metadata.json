@@ -1,0 +1,8 @@
+{
+  "name": "نظام إدارة الطلبات والموردين والصندوق",
+  "description": "تطبيق أندرويد متكامل لإدارة الطلبات والمبيعات والموردين والسداد وتعديل الطلبات والمرتجعات وحركة الصندوق والتقارير المالية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
