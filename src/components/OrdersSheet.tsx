@@ -37,6 +37,7 @@ import {
   hasPermission,
   grantPermission,
 } from './PermissionPromptModal';
+import { getSavedTableColumnsVisibility } from './SideMenuDrawer';
 
 interface DraftRow {
   localId: string;
@@ -175,6 +176,29 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
   const [duplicateOrderAlert, setDuplicateOrderAlert] = useState<string | null>(null);
   const duplicateAlertTimerRef = useRef<number | null>(null);
   const orderNoInputRef = useRef<HTMLInputElement>(null);
+
+  const [columnsVisibility, setColumnsVisibility] = useState<Record<string, boolean>>(() =>
+    getSavedTableColumnsVisibility()
+  );
+
+  useEffect(() => {
+    const syncColumns = (ev: Event) => {
+      const customEv = ev as CustomEvent<Record<string, boolean>>;
+      if (customEv.detail && typeof customEv.detail === 'object') {
+        setColumnsVisibility(customEv.detail);
+      } else {
+        setColumnsVisibility(getSavedTableColumnsVisibility());
+      }
+    };
+    window.addEventListener('salla-columns-updated', syncColumns);
+    window.addEventListener('storage', syncColumns);
+    return () => {
+      window.removeEventListener('salla-columns-updated', syncColumns);
+      window.removeEventListener('storage', syncColumns);
+    };
+  }, []);
+
+  const isColVisible = (colId: string) => columnsVisibility[colId] !== false;
 
   const uniqueOrderNos = useMemo(() => {
     const seen = new Set<string>();
@@ -429,12 +453,11 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
       suggestedOrderNo
     ).trim();
 
-    // Check if the order number already exists in previous orders
     const isExisting = orders.some((o) => o.orderNo.trim() === targetOrderNo);
     if (isExisting && (!editingOrderNo || targetOrderNo !== editingOrderNo)) {
       showDuplicateNotification();
       orderNoInputRef.current?.focus();
-      return; // DO NOT ACCEPT SAVING!
+      return;
     }
 
     const prepared: Omit<OrderItem, 'id' | 'createdAt'>[] = activeRows.map((r) => {
@@ -517,7 +540,6 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
     );
   }, [orders]);
 
-  // Live filter previous orders based on search box
   const filteredSavedOrders = useMemo(() => {
     const q = searchOrderNo.trim().toLowerCase();
     if (!q) return savedOrdersSummary;
@@ -662,7 +684,6 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
 
           {/* Search in previous orders | Order Status | Date & Order Number directly underneath */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
-            {/* Column 1: Search in Previous Orders + Cashbox Collection */}
             <div className="space-y-3">
               <form onSubmit={handleSearch} className="flex items-end gap-2">
                 <div className="flex-1">
@@ -720,7 +741,6 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
               </label>
             </div>
 
-            {/* Column 2: Order Status */}
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">حالة الطلب</label>
@@ -738,7 +758,6 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
               </div>
             </div>
 
-            {/* Column 3: Date, and directly under Date: Order Number */}
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
@@ -811,21 +830,41 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
           ))}
         </datalist>
 
-        {/* Single Line-Items Table (Order No column removed; shared from header) */}
+        {/* Single Line-Items Table (Controlled by System Management 10 columns) */}
         <div className="overflow-x-auto thin-scroll">
-          <table className="w-full text-right border-collapse min-w-[1100px]">
+          <table className="w-full text-right border-collapse min-w-[900px]">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                <th className="py-3 px-2.5 whitespace-nowrap text-center">صورة المنتج (اختياري)</th>
-                <th className="py-3 px-2.5 min-w-[170px]">المنتج</th>
-                <th className="py-3 px-2.5 w-24 whitespace-nowrap">السعر</th>
-                <th className="py-3 px-2.5 w-20 whitespace-nowrap">الكمية</th>
-                <th className="py-3 px-2.5 w-40 whitespace-nowrap">طريقة الشحن</th>
-                <th className="py-3 px-2.5 w-24 whitespace-nowrap">الإجمالي</th>
-                <th className="py-3 px-2.5 min-w-[160px] whitespace-nowrap">المورد</th>
-                <th className="py-3 px-2.5 w-24 whitespace-nowrap">سعر التكلفة</th>
-                <th className="py-3 px-2.5 w-32 whitespace-nowrap">حالة الطلب</th>
-                <th className="py-3 px-2.5 min-w-[140px]">الملاحظات</th>
+                {isColVisible('col_1') && (
+                  <th className="py-3 px-2.5 whitespace-nowrap text-center">صورة المنتج (اختياري)</th>
+                )}
+                {isColVisible('col_2') && (
+                  <th className="py-3 px-2.5 min-w-[170px]">المنتج</th>
+                )}
+                {isColVisible('col_3') && (
+                  <th className="py-3 px-2.5 w-24 whitespace-nowrap">السعر</th>
+                )}
+                {isColVisible('col_4') && (
+                  <th className="py-3 px-2.5 w-20 whitespace-nowrap">الكمية</th>
+                )}
+                {isColVisible('col_5') && (
+                  <th className="py-3 px-2.5 w-40 whitespace-nowrap">طريقة الشحن</th>
+                )}
+                {isColVisible('col_6') && (
+                  <th className="py-3 px-2.5 w-24 whitespace-nowrap">الإجمالي</th>
+                )}
+                {isColVisible('col_7') && (
+                  <th className="py-3 px-2.5 min-w-[160px] whitespace-nowrap">المورد</th>
+                )}
+                {isColVisible('col_8') && (
+                  <th className="py-3 px-2.5 w-24 whitespace-nowrap">سعر التكلفة</th>
+                )}
+                {isColVisible('col_9') && (
+                  <th className="py-3 px-2.5 w-32 whitespace-nowrap">حالة الطلب</th>
+                )}
+                {isColVisible('col_10') && (
+                  <th className="py-3 px-2.5 min-w-[140px]">الملاحظات</th>
+                )}
                 <th className="py-3 px-2 w-10"></th>
               </tr>
             </thead>
@@ -834,140 +873,160 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                 const rowTotal = (Number(row.price) || 0) * (Number(row.quantity) || 0);
                 return (
                   <tr key={row.localId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="p-1.5 text-center">
-                      {row.imageUrl ? (
-                        <div className="inline-flex items-center gap-1.5">
+                    {isColVisible('col_1') && (
+                      <td className="p-1.5 text-center">
+                        {row.imageUrl ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewImg({
+                                  src: row.imageUrl,
+                                  title: row.product || 'صورة المنتج',
+                                })
+                              }
+                              className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:border-teal-600 shrink-0"
+                              title="عرض الصورة"
+                            >
+                              <img
+                                src={row.imageUrl}
+                                alt={row.product || 'صورة المنتج'}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateRow(row.localId, 'imageUrl', '')}
+                              title="إزالة الصورة"
+                              className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() =>
-                              setPreviewImg({
-                                src: row.imageUrl,
-                                title: row.product || 'صورة المنتج',
-                              })
-                            }
-                            className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 hover:border-teal-600 shrink-0"
-                            title="عرض الصورة"
+                            onClick={() => handleRequestImageUpload(row.localId)}
+                            className="inline-flex items-center justify-center gap-1 h-10 px-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs cursor-pointer transition-colors whitespace-nowrap"
+                            title="إرفاق صورة للمنتج من المعرض"
                           >
-                            <img
-                              src={row.imageUrl}
-                              alt={row.product || 'صورة المنتج'}
-                              className="w-full h-full object-cover"
-                            />
+                            <ImagePlus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+                            <span>إرفاق</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => updateRow(row.localId, 'imageUrl', '')}
-                            title="إزالة الصورة"
-                            className="p-1 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleRequestImageUpload(row.localId)}
-                          className="inline-flex items-center justify-center gap-1 h-10 px-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs cursor-pointer transition-colors whitespace-nowrap"
-                          title="إرفاق صورة للمنتج من المعرض"
+                        )}
+                      </td>
+                    )}
+                    {isColVisible('col_2') && (
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={row.product}
+                          onChange={(e) => updateRow(row.localId, 'product', e.target.value)}
+                          placeholder="اسم المنتج..."
+                          className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 focus:outline-none text-xs"
+                        />
+                      </td>
+                    )}
+                    {isColVisible('col_3') && (
+                      <td className="p-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={row.price}
+                          onChange={(e) => updateRow(row.localId, 'price', e.target.value)}
+                          placeholder="0"
+                          className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs font-num"
+                        />
+                      </td>
+                    )}
+                    {isColVisible('col_4') && (
+                      <td className="p-1.5">
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={row.quantity}
+                          onChange={(e) => updateRow(row.localId, 'quantity', e.target.value)}
+                          placeholder="1"
+                          className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs font-num"
+                        />
+                      </td>
+                    )}
+                    {isColVisible('col_5') && (
+                      <td className="p-1.5">
+                        <select
+                          value={row.shippingMethod}
+                          onChange={(e) => updateRow(row.localId, 'shippingMethod', e.target.value)}
+                          className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs"
                         >
-                          <ImagePlus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-                          <span>إرفاق</span>
-                        </button>
-                      )}
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="text"
-                        value={row.product}
-                        onChange={(e) => updateRow(row.localId, 'product', e.target.value)}
-                        placeholder="اسم المنتج..."
-                        className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 focus:outline-none text-xs"
-                      />
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={row.price}
-                        onChange={(e) => updateRow(row.localId, 'price', e.target.value)}
-                        placeholder="0"
-                        className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs font-num"
-                      />
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="number"
-                        min="1"
-                        step="1"
-                        value={row.quantity}
-                        onChange={(e) => updateRow(row.localId, 'quantity', e.target.value)}
-                        placeholder="1"
-                        className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs font-num"
-                      />
-                    </td>
-                    <td className="p-1.5">
-                      <select
-                        value={row.shippingMethod}
-                        onChange={(e) => updateRow(row.localId, 'shippingMethod', e.target.value)}
-                        className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs"
-                      >
-                        <option value="">
-                          {shippingCompanies.length === 0 ? 'أضف شركة شحن أولاً' : 'اختر شركة...'}
-                        </option>
-                        {shippingCompanies.map((c) => (
-                          <option key={c.id} value={c.name}>
-                            {c.name} ({formatCurrency(c.defaultPrice)})
+                          <option value="">
+                            {shippingCompanies.length === 0 ? 'أضف شركة شحن أولاً' : 'اختر شركة...'}
                           </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="p-1.5 font-num text-xs font-semibold text-teal-800 dark:text-teal-400 whitespace-nowrap px-2.5">
-                      {rowTotal > 0 ? formatCurrency(rowTotal) : '0'}
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="text"
-                        list="suppliers-list-options"
-                        value={row.supplier}
-                        onChange={(e) => updateRow(row.localId, 'supplier', e.target.value)}
-                        placeholder={suppliers.length === 0 ? 'اكتب اسم المورد...' : 'اختر أو اكتب المورد'}
-                        className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 focus:outline-none text-xs"
-                      />
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={row.costPrice}
-                        onChange={(e) => updateRow(row.localId, 'costPrice', e.target.value)}
-                        placeholder="0"
-                        className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs font-num"
-                      />
-                    </td>
-                    <td className="p-1.5">
-                      <select
-                        value={row.status}
-                        onChange={(e) => updateRow(row.localId, 'status', e.target.value)}
-                        className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs"
-                      >
-                        {ORDER_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="p-1.5">
-                      <input
-                        type="text"
-                        value={row.notes}
-                        onChange={(e) => updateRow(row.localId, 'notes', e.target.value)}
-                        placeholder="ملاحظات..."
-                        className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 focus:outline-none text-xs"
-                      />
-                    </td>
+                          {shippingCompanies.map((c) => (
+                            <option key={c.id} value={c.name}>
+                              {c.name} ({formatCurrency(c.defaultPrice)})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
+                    {isColVisible('col_6') && (
+                      <td className="p-1.5 font-num text-xs font-semibold text-teal-800 dark:text-teal-400 whitespace-nowrap px-2.5">
+                        {rowTotal > 0 ? formatCurrency(rowTotal) : '0'}
+                      </td>
+                    )}
+                    {isColVisible('col_7') && (
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          list="suppliers-list-options"
+                          value={row.supplier}
+                          onChange={(e) => updateRow(row.localId, 'supplier', e.target.value)}
+                          placeholder={suppliers.length === 0 ? 'اكتب اسم المورد...' : 'اختر أو اكتب المورد'}
+                          className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 focus:outline-none text-xs"
+                        />
+                      </td>
+                    )}
+                    {isColVisible('col_8') && (
+                      <td className="p-1.5">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={row.costPrice}
+                          onChange={(e) => updateRow(row.localId, 'costPrice', e.target.value)}
+                          placeholder="0"
+                          className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs font-num"
+                        />
+                      </td>
+                    )}
+                    {isColVisible('col_9') && (
+                      <td className="p-1.5">
+                        <select
+                          value={row.status}
+                          onChange={(e) => updateRow(row.localId, 'status', e.target.value)}
+                          className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none text-xs"
+                        >
+                          {ORDER_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
+                    {isColVisible('col_10') && (
+                      <td className="p-1.5">
+                        <input
+                          type="text"
+                          value={row.notes}
+                          onChange={(e) => updateRow(row.localId, 'notes', e.target.value)}
+                          placeholder="ملاحظات..."
+                          className="w-full h-10 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-teal-600 focus:outline-none text-xs"
+                        />
+                      </td>
+                    )}
                     <td className="p-1.5 text-center">
                       <button
                         type="button"
@@ -1081,128 +1140,4 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                   <tr
                     key={ord.orderNo}
                     className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors ${
-                      editingOrderNo === ord.orderNo ? 'bg-teal-50/50 dark:bg-teal-950/30' : ''
-                    }`}
-                  >
-                    <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => loadOrderIntoEditor(ord.orderNo)}
-                        className="text-teal-700 dark:text-teal-400 hover:underline font-num"
-                      >
-                        #{ord.orderNo}
-                      </button>
-                    </td>
-                    <td className="py-3 px-4 font-num text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                      {ord.date}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 max-w-[220px] truncate">
-                      {ord.products.join('، ')} ({ord.itemsCount})
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
-                      {ord.suppliers.join('، ') || '-'}
-                    </td>
-                    <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
-                      {formatCurrency(ord.totalSales)}
-                    </td>
-                    <td className="py-3 px-4 font-num text-slate-600 dark:text-slate-400">
-                      {formatCurrency(ord.totalCost)}
-                    </td>
-                    <td className="py-3 px-4 text-xs">{renderStatusText(ord.status)}</td>
-                    <td className="py-3 px-4 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onToggleCollected(ord.orderNo, !ord.collected);
-                          onNotify(
-                            !ord.collected
-                              ? `تم تحصيل طلب #${ord.orderNo} في الصندوق`
-                              : `تم إلغاء تحصيل طلب #${ord.orderNo}`,
-                            'info'
-                          );
-                        }}
-                        className={`font-medium whitespace-nowrap ${
-                          ord.collected ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400 hover:text-teal-700 dark:hover:text-teal-400'
-                        }`}
-                      >
-                        {ord.collected ? 'محصّل بالصندوق' : 'تحصيل للصندوق'}
-                      </button>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => loadOrderIntoEditor(ord.orderNo)}
-                          className="text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap"
-                        >
-                          فتح
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onRequestSecureDelete('حذف الطلب', `الطلب رقم #${ord.orderNo}`, () => {
-                              onDeleteOrder(ord.orderNo);
-                              if (editingOrderNo === ord.orderNo) {
-                                resetToNewOrder();
-                              }
-                              onNotify(`تم حذف الطلب #${ord.orderNo}`, 'info');
-                            });
-                          }}
-                          className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline whitespace-nowrap"
-                        >
-                          حذف
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      <ImagePreviewModal
-        src={previewImg?.src || null}
-        title={previewImg?.title}
-        onClose={() => setPreviewImg(null)}
-      />
-
-      <SallaImportModal
-        isOpen={showSallaModal}
-        onClose={() => setShowSallaModal(false)}
-        existingOrders={orders}
-        suppliers={suppliers}
-        initialMinDate={sallaImportStartDate}
-        onConfirmImport={async (imported: Omit<OrderItem, 'id' | 'createdAt'>[]) => {
-          if (onBatchImportSallaOrders) {
-            return await onBatchImportSallaOrders(imported);
-          }
-          return { addedCount: 0, updatedCount: 0, ignoredCount: 0, totalParsed: 0 };
-        }}
-        onNotify={onNotify}
-      />
-
-      {/* Hidden file input for product images across rows */}
-      <input
-        ref={rowImageInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          if (activeRowIdForImage) {
-            void handleRowImageUpload(activeRowIdForImage, e);
-          }
-        }}
-      />
-
-      {/* First-time Gallery Permission Modal */}
-      <PermissionPromptModal
-        isOpen={showGalleryPermission}
-        type="gallery"
-        onAllow={handleAllowGallery}
-        onDeny={() => setShowGalleryPermission(false)}
-      />
-    </div>
-  );
-};
+                      editingOrderNo === ord.orderNo ? 'bg-teal-50/50 dark:bg-teal-9
