@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   ShoppingBag,
   Users,
@@ -9,14 +9,14 @@ import {
   BarChart3,
   ArrowRight,
   Building2,
-  Settings,
 } from 'lucide-react';
 import { SheetId, AppState } from '../types';
 import { computeCashboxLedger, formatCurrency } from '../store/useAppStore';
-import { getStoreBranding, StoreBranding } from '../utils/storeBranding';
+import { StoreBranding } from '../utils/storeBranding';
 
 interface HomeScreenProps {
   state: AppState;
+  branding: StoreBranding;
   onSelectSheet: (sheetId: SheetId) => void;
   onOpenShippingModal: () => void;
   onOpenSettings: () => void;
@@ -25,26 +25,15 @@ interface HomeScreenProps {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   state,
+  branding,
   onSelectSheet,
-  onOpenSettings,
 }) => {
   const cashboxSummary = computeCashboxLedger(state);
   const uniqueOrdersCount = new Set(state.orders.map((o) => o.orderNo)).size;
 
-  const [branding, setBranding] = useState<StoreBranding>(() => getStoreBranding());
-
-  useEffect(() => {
-    const syncBranding = () => {
-      setBranding(getStoreBranding());
-    };
-    syncBranding();
-    window.addEventListener('storage', syncBranding);
-    window.addEventListener('focus', syncBranding);
-    return () => {
-      window.removeEventListener('storage', syncBranding);
-      window.removeEventListener('focus', syncBranding);
-    };
-  }, [state]);
+  const displayStoreName = branding.storeName.trim() || 'حسابات سلة';
+  const displayLogoSrc =
+    branding.storeLogoDataUrl || './assets/aistudio/1797279441877_42a7c9d0.jpg';
 
   const modules = [
     {
@@ -129,33 +118,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-teal-100 text-xs font-semibold">
                 <Building2 className="w-3.5 h-3.5" />
-                <span>حسابات سلة</span>
+                <span>إدارة حسابات المتجر الإلكتروني</span>
               </span>
-              {branding.storeName && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-white text-xs font-bold">
-                  {branding.storeName}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-teal-50 text-xs font-semibold transition-colors"
-              >
-                <Settings className="w-3.5 h-3.5" />
-                <span>إعدادات المتجر</span>
-              </button>
             </div>
 
-            <div className="flex items-center gap-3">
-              {branding.storeLogoDataUrl && (
+            <div className="flex items-center gap-3.5 pt-0.5">
+              <div className="shrink-0">
                 <img
-                  src={branding.storeLogoDataUrl}
-                  alt={branding.storeName || 'شعار المتجر'}
-                  className="w-12 h-12 md:w-14 md:h-14 rounded-2xl bg-white object-contain p-1 shadow-md border border-white/30 shrink-0"
+                  src={displayLogoSrc}
+                  alt={displayStoreName}
+                  className="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-white object-contain p-1 shadow-md border border-white/30"
                 />
-              )}
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-bold font-display tracking-tight">
-                إدارة حسابات المتجر الإلكتروني
+              </div>
+              <h1 className="text-2xl sm:text-3xl md:text-4xl font-bold font-display tracking-tight truncate">
+                {displayStoreName}
               </h1>
             </div>
 

@@ -249,3 +249,28 @@ export interface AdminPinRecoveryInfo {
   createdAtMs: number;
 }
 
+export type OrderFieldKey =
+  | 'productImage'
+  | 'product'
+  | 'price'
+  | 'quantity'
+  | 'shippingMethod'
+  | 'total'
+  | 'supplier'
+  | 'costPrice'
+  | 'status'
+  | 'notes'
+  | 'orderNo';
+
+export type OrderFieldVisibility = Record<OrderFieldKey, boolean>;
+
+export interface SupportMessageRecord {
+  id: string;
+  ownerId: string;
+  senderEmail: string;
+  senderName: string;
+  recipientEmail: string;
+  message: string;
+  status: 'new' | 'read';
+  createdAtMs: number;
+}

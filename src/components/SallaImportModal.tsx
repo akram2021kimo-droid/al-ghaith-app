@@ -206,7 +206,7 @@ export const SallaImportModal: React.FC<SallaImportModalProps> = ({
             <div>
               <h4 className="text-base font-bold text-teal-950 dark:text-teal-100">تم إكمال الاستيراد بنجاح!</h4>
               <p className="text-xs text-teal-800 dark:text-teal-300 mt-1">
-                تم ترحيل البيانات وحفظها في قاعدة البيانات السحابية لبرنامج الغيث.
+                تم ترحيل البيانات وحفظها في قاعدة البيانات السحابية لتطبيق حسابات سلة.
               </p>
             </div>
 

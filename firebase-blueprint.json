@@ -276,14 +276,57 @@
     },
     "AppUpdateConfig": {
       "title": "AppUpdateConfig",
-      "description": "Global admin-controlled flag determining whether app updates are enabled for users.",
+      "description": "Global admin-controlled flag and version metadata determining whether app updates are enabled for users.",
       "type": "object",
       "properties": {
         "updatesEnabled": { "type": "boolean" },
+        "latestVersion": { "type": "string", "maxLength": 32 },
+        "releaseNotes": { "type": "string", "maxLength": 400 },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatesEnabled", "updatedByUid", "updatedAt"]
+    },
+    "OrderColumnsConfig": {
+      "title": "OrderColumnsConfig",
+      "description": "Per-user visibility toggles for the 11 fields/columns of the Orders sheet.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productImage": { "type": "boolean" },
+        "product": { "type": "boolean" },
+        "price": { "type": "boolean" },
+        "quantity": { "type": "boolean" },
+        "shippingMethod": { "type": "boolean" },
+        "total": { "type": "boolean" },
+        "supplier": { "type": "boolean" },
+        "costPrice": { "type": "boolean" },
+        "status": { "type": "boolean" },
+        "notes": { "type": "boolean" },
+        "orderNo": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "productImage", "product", "price", "quantity",
+        "shippingMethod", "total", "supplier", "costPrice",
+        "status", "notes", "orderNo", "updatedAt"
+      ]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Background support message sent from the Contact Us dialog to the app owner inbox.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "recipientEmail": { "type": "string", "enum": ["akram2021kimo@gmail.com"] },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["new", "read"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "senderEmail", "senderName", "recipientEmail", "message", "status", "createdAt"]
     }
   },
   "firestore": {
@@ -321,7 +364,7 @@
     },
     "/workspaces/{userId}/meta/{docId}": {
       "schema": { "$ref": "#/entities/WorkspaceSettings" },
-      "description": "Isolated workspace settings per subscriber."
+      "description": "Isolated workspace meta documents per subscriber ('settings' and 'orderColumns')."
     },
     "/workspaces/{userId}/orders/{orderId}": {
       "schema": { "$ref": "#/entities/OrderItem" },
@@ -354,6 +397,10 @@
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppUpdateConfig" },
       "description": "Shared system settings controlled by admin (e.g., updateControl)."
+    },
+    "/supportMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "User messages sent silently via Contact Us modal to the owner inbox."
     }
   }
 }

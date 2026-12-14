@@ -135,7 +135,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
     if (lockReason === 'device_mismatch') {
       return 'هذا الاشتراك مفعّل حالياً على هاتف/متصفح آخر. إذا قمت بتغيير جهازك اطلب من الإدارة فك ارتباط الجهاز، أو أدخل كوداً جديداً، أو تواصل مع الرقم 770720835.';
     }
-    return 'لا يوجد اشتراك نشط لهذا الحساب حالياً. أدخل كود التفعيل المرسل لك لفتح برنامج الغيث والعمل على بياناتك الخاصة أو تواصل مع الرقم 770720835.';
+    return 'لا يوجد اشتراك نشط لهذا الحساب حالياً. أدخل كود التفعيل المرسل لك لفتح تطبيق حسابات سلة والعمل على بياناتك الخاصة أو تواصل مع الرقم 770720835.';
   })();
 
   return (
@@ -147,12 +147,12 @@ export const LockScreen: React.FC<LockScreenProps> = ({
             <button
               type="button"
               onClick={handleSecretTap}
-              aria-label="شعار الغيث"
+              aria-label="شعار حسابات سلة"
               className="w-12 h-12 rounded-2xl bg-white border border-slate-700/60 p-1 flex items-center justify-center shadow-sm active:scale-95 transition-transform overflow-hidden"
             >
               <img
-                src="./assets/aistudio/1797050114138_5dc49d35.jpg"
-                alt="شعار تطبيق الغيث"
+                src="./assets/aistudio/1797279441877_42a7c9d0.jpg"
+                alt="شعار تطبيق حسابات سلة"
                 className="w-full h-full object-contain rounded-xl"
               />
             </button>
@@ -175,7 +175,7 @@ export const LockScreen: React.FC<LockScreenProps> = ({
               onClick={handleSecretTap}
               className="text-xl font-bold font-display select-none cursor-default"
             >
-              الغيث — اداره حسابات المتجر الإلكتروني
+              حسابات سلة — إدارة حسابات المتجر الإلكتروني
             </h1>
             <p className="text-xs text-slate-300 mt-1">{statusHeadline}</p>
           </div>

@@ -600,24 +600,52 @@ export async function unbindSubscriberDevice(row: AdminCodeRow): Promise<void> {
 const UPDATE_CONTROL_COLLECTION = 'appConfig';
 const UPDATE_CONTROL_DOC_ID = 'updateControl';
 
-export async function fetchAppUpdatesEnabled(): Promise<boolean> {
+export interface AppUpdateControlInfo {
+  updatesEnabled: boolean;
+  latestVersion: string;
+  releaseNotes: string;
+  updatedAtMs: number;
+}
+
+export async function fetchAppUpdateControl(): Promise<AppUpdateControlInfo> {
   const ref = doc(db, UPDATE_CONTROL_COLLECTION, UPDATE_CONTROL_DOC_ID);
   const snap = await withTimeout(getDocFromServer(ref), 5000);
   if (!snap.exists()) {
-    return false;
+    return {
+      updatesEnabled: false,
+      latestVersion: '',
+      releaseNotes: '',
+      updatedAtMs: 0,
+    };
   }
-  return Boolean(snap.data().updatesEnabled);
+  const data = snap.data();
+  return {
+    updatesEnabled: Boolean(data.updatesEnabled),
+    latestVersion: typeof data.latestVersion === 'string' ? data.latestVersion.trim() : '',
+    releaseNotes: typeof data.releaseNotes === 'string' ? data.releaseNotes.trim() : '',
+    updatedAtMs: toMillis(data.updatedAt) || 0,
+  };
 }
 
-export async function setAppUpdatesEnabled(enabled: boolean): Promise<boolean> {
+export async function saveAppUpdateControl(input: {
+  updatesEnabled: boolean;
+  latestVersion?: string;
+  releaseNotes?: string;
+}): Promise<AppUpdateControlInfo> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
     throw new Error('Authentication required');
   }
+  const cleanVersion = (input.latestVersion || '').trim().slice(0, 32);
+  const cleanNotes = (input.releaseNotes || '').trim().slice(0, 400);
+  const enabled = Boolean(input.updatesEnabled);
+
   const ref = doc(db, UPDATE_CONTROL_COLLECTION, UPDATE_CONTROL_DOC_ID);
   try {
     await setDoc(ref, {
-      updatesEnabled: Boolean(enabled),
+      updatesEnabled: enabled,
+      ...(cleanVersion ? { latestVersion: cleanVersion } : { latestVersion: '' }),
+      ...(cleanNotes ? { releaseNotes: cleanNotes } : { releaseNotes: '' }),
       updatedByUid: currentUser.uid,
       updatedAt: serverTimestamp(),
     });
@@ -628,7 +656,32 @@ export async function setAppUpdatesEnabled(enabled: boolean): Promise<boolean> {
       `${UPDATE_CONTROL_COLLECTION}/${UPDATE_CONTROL_DOC_ID}`
     );
   }
-  return Boolean(enabled);
+  return {
+    updatesEnabled: enabled,
+    latestVersion: cleanVersion,
+    releaseNotes: cleanNotes,
+    updatedAtMs: Date.now(),
+  };
+}
+
+export async function fetchAppUpdatesEnabled(): Promise<boolean> {
+  const info = await fetchAppUpdateControl();
+  return info.updatesEnabled;
+}
+
+export async function setAppUpdatesEnabled(enabled: boolean): Promise<boolean> {
+  const current = await fetchAppUpdateControl().catch(() => ({
+    updatesEnabled: false,
+    latestVersion: '',
+    releaseNotes: '',
+    updatedAtMs: 0,
+  }));
+  const saved = await saveAppUpdateControl({
+    updatesEnabled: enabled,
+    latestVersion: current.latestVersion,
+    releaseNotes: current.releaseNotes,
+  });
+  return saved.updatesEnabled;
 }
 
 export { limit };

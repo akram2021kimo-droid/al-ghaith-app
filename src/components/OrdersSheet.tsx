@@ -23,10 +23,12 @@ import {
   OrderItem,
   OrderStatus,
   ORDER_STATUSES,
+  OrderFieldVisibility,
   ShippingCompany,
   Supplier,
   SallaImportSummary,
 } from '../types';
+import { DEFAULT_ORDER_FIELD_VISIBILITY } from '../services/systemSettingsService';
 import { formatCurrency, getTodayISO } from '../store/useAppStore';
 import { compressImageFile } from '../utils/imageUtils';
 import { ImagePreviewModal } from './ImagePreviewModal';
@@ -37,7 +39,6 @@ import {
   hasPermission,
   grantPermission,
 } from './PermissionPromptModal';
-import { getSavedTableColumnsVisibility } from './SideMenuDrawer';
 
 interface DraftRow {
   localId: string;
@@ -71,6 +72,7 @@ interface OrdersSheetProps {
   onBatchImportSallaOrders?: (
     importedOrders: Omit<OrderItem, 'id' | 'createdAt'>[]
   ) => Promise<SallaImportSummary>;
+  fieldVisibility?: OrderFieldVisibility;
 }
 
 function getNextOrderNo(orders: OrderItem[]): string {
@@ -159,7 +161,9 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
   onRequestSecureDelete,
   onNotify,
   onBatchImportSallaOrders,
+  fieldVisibility = DEFAULT_ORDER_FIELD_VISIBILITY,
 }) => {
+  const vis = fieldVisibility;
   const [headerDate, setHeaderDate] = useState<string>(getTodayISO());
   const [headerOrderNo, setHeaderOrderNo] = useState<string>('');
   const [searchOrderNo, setSearchOrderNo] = useState<string>('');
@@ -176,29 +180,6 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
   const [duplicateOrderAlert, setDuplicateOrderAlert] = useState<string | null>(null);
   const duplicateAlertTimerRef = useRef<number | null>(null);
   const orderNoInputRef = useRef<HTMLInputElement>(null);
-
-  const [columnsVisibility, setColumnsVisibility] = useState<Record<string, boolean>>(() =>
-    getSavedTableColumnsVisibility()
-  );
-
-  useEffect(() => {
-    const syncColumns = (ev: Event) => {
-      const customEv = ev as CustomEvent<Record<string, boolean>>;
-      if (customEv.detail && typeof customEv.detail === 'object') {
-        setColumnsVisibility(customEv.detail);
-      } else {
-        setColumnsVisibility(getSavedTableColumnsVisibility());
-      }
-    };
-    window.addEventListener('salla-columns-updated', syncColumns);
-    window.addEventListener('storage', syncColumns);
-    return () => {
-      window.removeEventListener('salla-columns-updated', syncColumns);
-      window.removeEventListener('storage', syncColumns);
-    };
-  }, []);
-
-  const isColVisible = (colId: string) => columnsVisibility[colId] !== false;
 
   const uniqueOrderNos = useMemo(() => {
     const seen = new Set<string>();
@@ -427,7 +408,15 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
     let totalCost = 0;
     let filledCount = 0;
     for (const r of rows) {
-      if (r.product.trim() || Number(r.price) > 0) {
+      const hasContent =
+        r.product.trim() !== '' ||
+        Number(r.price) > 0 ||
+        Number(r.costPrice) > 0 ||
+        r.supplier.trim() !== '' ||
+        r.shippingMethod !== '' ||
+        r.notes.trim() !== '' ||
+        r.imageUrl !== '';
+      if (hasContent) {
         const price = Number(r.price) || 0;
         const qty = Number(r.quantity) || 1;
         const cost = Number(r.costPrice) || 0;
@@ -440,24 +429,41 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
   }, [rows]);
 
   const handleSave = () => {
-    const activeRows = rows.filter((r) => r.product.trim() !== '');
+    const activeRows = vis.product
+      ? rows.filter((r) => r.product.trim() !== '')
+      : rows.filter(
+          (r) =>
+            r.product.trim() !== '' ||
+            Number(r.price) > 0 ||
+            Number(r.costPrice) > 0 ||
+            r.supplier.trim() !== '' ||
+            r.shippingMethod !== '' ||
+            r.notes.trim() !== '' ||
+            r.imageUrl !== ''
+        );
     if (activeRows.length === 0) {
-      onNotify('يرجى إدخال منتج واحد على الأقل قبل الحفظ', 'error');
+      onNotify(
+        vis.product
+          ? 'يرجى إدخال منتج واحد على الأقل قبل الحفظ'
+          : 'يرجى إدخال بيانات بند واحد على الأقل قبل الحفظ',
+        'error'
+      );
       return;
     }
 
     const targetOrderNo = (
-      headerOrderNo.trim() ||
+      (vis.orderNo ? headerOrderNo.trim() : '') ||
       editingOrderNo ||
       searchOrderNo.trim() ||
       suggestedOrderNo
     ).trim();
 
+    // Check if the order number already exists in previous orders
     const isExisting = orders.some((o) => o.orderNo.trim() === targetOrderNo);
     if (isExisting && (!editingOrderNo || targetOrderNo !== editingOrderNo)) {
       showDuplicateNotification();
       orderNoInputRef.current?.focus();
-      return;
+      return; // DO NOT ACCEPT SAVING!
     }
 
     const prepared: Omit<OrderItem, 'id' | 'createdAt'>[] = activeRows.map((r) => {
@@ -468,7 +474,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
       return {
         orderNo: targetOrderNo,
         date: headerDate || getTodayISO(),
-        product: r.product.trim(),
+        product: r.product.trim() || 'منتج',
         imageUrl: r.imageUrl || undefined,
         price,
         quantity,
@@ -540,6 +546,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
     );
   }, [orders]);
 
+  // Live filter previous orders based on search box
   const filteredSavedOrders = useMemo(() => {
     const q = searchOrderNo.trim().toLowerCase();
     if (!q) return savedOrdersSummary;
@@ -556,6 +563,40 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
     try {
       const totalSales = filteredSavedOrders.reduce((s, o) => s + o.totalSales, 0);
       const totalCost = filteredSavedOrders.reduce((s, o) => s + o.totalCost, 0);
+
+      const headers: string[] = [];
+      if (vis.orderNo) headers.push('رقم الطلب');
+      headers.push('التاريخ');
+      if (vis.product) headers.push('المنتجات');
+      if (vis.supplier) headers.push('الموردون');
+      if (vis.total) headers.push('إجمالي البيع');
+      if (vis.costPrice) headers.push('التكلفة');
+      if (vis.status) headers.push('الحالة');
+      headers.push('التحصيل');
+
+      const pdfRows = filteredSavedOrders.map((ord) => {
+        const cols: string[] = [];
+        if (vis.orderNo) cols.push(`#${ord.orderNo}`);
+        cols.push(ord.date);
+        if (vis.product) cols.push(`${ord.products.join('، ')} (${ord.itemsCount})`);
+        if (vis.supplier) cols.push(ord.suppliers.join('، ') || '-');
+        if (vis.total) cols.push(formatCurrency(ord.totalSales));
+        if (vis.costPrice) cols.push(formatCurrency(ord.totalCost));
+        if (vis.status) cols.push(ord.status);
+        cols.push(ord.collected ? 'محصّل بالصندوق' : 'غير محصّل');
+        return cols;
+      });
+
+      const footerRow: string[] = [];
+      if (vis.orderNo) footerRow.push('الإجمالي');
+      footerRow.push(vis.orderNo ? '' : 'الإجمالي');
+      if (vis.product) footerRow.push('');
+      if (vis.supplier) footerRow.push('');
+      if (vis.total) footerRow.push(formatCurrency(totalSales));
+      if (vis.costPrice) footerRow.push(formatCurrency(totalCost));
+      if (vis.status) footerRow.push('');
+      footerRow.push('');
+
       await exportTableToArabicPdf({
         filename: `كشف_الطلبات_${getTodayISO()}`,
         title: 'كشف الطلبات المسجلة',
@@ -568,33 +609,28 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
           { label: 'إجمالي التكلفة', value: formatCurrency(totalCost) },
           { label: 'الربح التقديري', value: formatCurrency(totalSales - totalCost) },
         ],
-        headers: ['رقم الطلب', 'التاريخ', 'المنتجات', 'الموردون', 'إجمالي البيع', 'التكلفة', 'الحالة', 'التحصيل'],
-        rows: filteredSavedOrders.map((ord) => [
-          `#${ord.orderNo}`,
-          ord.date,
-          `${ord.products.join('، ')} (${ord.itemsCount})`,
-          ord.suppliers.join('، ') || '-',
-          formatCurrency(ord.totalSales),
-          formatCurrency(ord.totalCost),
-          ord.status,
-          ord.collected ? 'محصّل بالصندوق' : 'غير محصّل',
-        ]),
-        footerRow: [
-          'الإجمالي',
-          '',
-          '',
-          '',
-          formatCurrency(totalSales),
-          formatCurrency(totalCost),
-          '',
-          '',
-        ],
+        headers,
+        rows: pdfRows,
+        footerRow,
       });
       onNotify('تم تصدير كشف الطلبات بصيغة PDF', 'success');
     } catch {
       onNotify('تعذر تصدير ملف PDF حالياً', 'error');
     }
   };
+
+  const visibleDraftColumnsCount = [
+    vis.productImage,
+    vis.product,
+    vis.price,
+    vis.quantity,
+    vis.shippingMethod,
+    vis.total,
+    vis.supplier,
+    vis.costPrice,
+    vis.status,
+    vis.notes,
+  ].filter(Boolean).length;
 
   return (
     <div className="space-y-5">
@@ -606,8 +642,10 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
               <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-100">الطلبات</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {editingOrderNo
-                  ? `تعديل الطلب المحفوظ رقم ${editingOrderNo}`
-                  : `طلب جديد · رقم مقترح #${suggestedOrderNo}`}
+                  ? `تعديل الطلب المحفوظ${vis.orderNo ? ` رقم ${editingOrderNo}` : ''}`
+                  : vis.orderNo
+                  ? `طلب جديد · رقم مقترح #${suggestedOrderNo}`
+                  : 'طلب جديد'}
               </p>
             </div>
 
@@ -684,6 +722,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
 
           {/* Search in previous orders | Order Status | Date & Order Number directly underneath */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+            {/* Column 1: Search in Previous Orders + Cashbox Collection */}
             <div className="space-y-3">
               <form onSubmit={handleSearch} className="flex items-end gap-2">
                 <div className="flex-1">
@@ -741,23 +780,27 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
               </label>
             </div>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">حالة الطلب</label>
-                <select
-                  value={headerStatus}
-                  onChange={(e) => handleHeaderStatusChange(e.target.value as OrderStatus)}
-                  className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:border-teal-600 focus:outline-none text-sm"
-                >
-                  {ORDER_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
+            {/* Column 2: Order Status */}
+            {vis.status && (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">حالة الطلب</label>
+                  <select
+                    value={headerStatus}
+                    onChange={(e) => handleHeaderStatusChange(e.target.value as OrderStatus)}
+                    className="w-full h-11 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:bg-white dark:focus:bg-slate-800 focus:border-teal-600 focus:outline-none text-sm"
+                  >
+                    {ORDER_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-            </div>
+            )}
 
+            {/* Column 3: Date, and directly under Date: Order Number */}
             <div className="space-y-3">
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
@@ -771,55 +814,57 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-                    رقم الطلب
-                  </label>
-                  {(isDuplicateOrderNo || duplicateOrderAlert) && (
-                    <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 animate-pulse inline-flex items-center gap-1">
-                      <AlertTriangle className="w-3 h-3" />
-                      <span>رقم الطلب مكرر</span>
-                    </span>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    ref={orderNoInputRef}
-                    type="text"
-                    value={headerOrderNo}
-                    onChange={(e) => handleOrderNoChange(e.target.value)}
-                    placeholder={editingOrderNo || suggestedOrderNo}
-                    className={`w-full h-11 px-3 rounded-xl border bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 focus:outline-none text-sm font-num font-semibold text-slate-900 dark:text-slate-100 transition-all ${
-                      isDuplicateOrderNo || duplicateOrderAlert
-                        ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/30 focus:border-rose-600 ring-2 ring-rose-500/20 text-rose-950 dark:text-rose-200'
-                        : 'border-slate-200 dark:border-slate-700 focus:border-teal-600'
-                    }`}
-                  />
-                  {(isDuplicateOrderNo || duplicateOrderAlert) && (
-                    <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  )}
-                </div>
-
-                {(isDuplicateOrderNo || duplicateOrderAlert) && (
-                  <div className="mt-1.5 p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs flex items-center justify-between gap-2 shadow-sm animate-in fade-in">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
-                      <span className="font-bold truncate">
-                        رقم الطلب مكرر ومسجل مسبقاً في الطلبات!
+              {vis.orderNo && (
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                      رقم الطلب
+                    </label>
+                    {(isDuplicateOrderNo || duplicateOrderAlert) && (
+                      <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 animate-pulse inline-flex items-center gap-1">
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>رقم الطلب مكرر</span>
                       </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => loadOrderIntoEditor(headerOrderNo.trim())}
-                      className="px-2 py-0.5 rounded-lg bg-rose-200 dark:bg-rose-900/60 hover:bg-rose-300 dark:hover:bg-rose-800 text-rose-900 dark:text-rose-100 font-bold text-[11px] whitespace-nowrap shrink-0 transition-colors"
-                      title="فتح الطلب السابق لتعديله"
-                    >
-                      فتح وتعديل
-                    </button>
+                    )}
                   </div>
-                )}
-              </div>
+                  <div className="relative">
+                    <input
+                      ref={orderNoInputRef}
+                      type="text"
+                      value={headerOrderNo}
+                      onChange={(e) => handleOrderNoChange(e.target.value)}
+                      placeholder={editingOrderNo || suggestedOrderNo}
+                      className={`w-full h-11 px-3 rounded-xl border bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-800 focus:outline-none text-sm font-num font-semibold text-slate-900 dark:text-slate-100 transition-all ${
+                        isDuplicateOrderNo || duplicateOrderAlert
+                          ? 'border-rose-500 bg-rose-50/70 dark:bg-rose-950/30 focus:border-rose-600 ring-2 ring-rose-500/20 text-rose-950 dark:text-rose-200'
+                          : 'border-slate-200 dark:border-slate-700 focus:border-teal-600'
+                      }`}
+                    />
+                    {(isDuplicateOrderNo || duplicateOrderAlert) && (
+                      <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    )}
+                  </div>
+
+                  {(isDuplicateOrderNo || duplicateOrderAlert) && (
+                    <div className="mt-1.5 p-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs flex items-center justify-between gap-2 shadow-sm animate-in fade-in">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                        <span className="font-bold truncate">
+                          رقم الطلب مكرر ومسجل مسبقاً في الطلبات!
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => loadOrderIntoEditor(headerOrderNo.trim())}
+                        className="px-2 py-0.5 rounded-lg bg-rose-200 dark:bg-rose-900/60 hover:bg-rose-300 dark:hover:bg-rose-800 text-rose-900 dark:text-rose-100 font-bold text-[11px] whitespace-nowrap shrink-0 transition-colors"
+                        title="فتح الطلب السابق لتعديله"
+                      >
+                        فتح وتعديل
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -830,41 +875,31 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
           ))}
         </datalist>
 
-        {/* Single Line-Items Table (Controlled by System Management 10 columns) */}
+        {/* Single Line-Items Table (Order No column removed; shared from header) */}
         <div className="overflow-x-auto thin-scroll">
-          <table className="w-full text-right border-collapse min-w-[900px]">
+          <table
+            className={`w-full text-right border-collapse ${
+              visibleDraftColumnsCount >= 7 ? 'min-w-[1000px]' : 'min-w-full'
+            }`}
+          >
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {isColVisible('col_1') && (
+                {vis.productImage && (
                   <th className="py-3 px-2.5 whitespace-nowrap text-center">صورة المنتج (اختياري)</th>
                 )}
-                {isColVisible('col_2') && (
-                  <th className="py-3 px-2.5 min-w-[170px]">المنتج</th>
-                )}
-                {isColVisible('col_3') && (
-                  <th className="py-3 px-2.5 w-24 whitespace-nowrap">السعر</th>
-                )}
-                {isColVisible('col_4') && (
-                  <th className="py-3 px-2.5 w-20 whitespace-nowrap">الكمية</th>
-                )}
-                {isColVisible('col_5') && (
+                {vis.product && <th className="py-3 px-2.5 min-w-[170px]">المنتج</th>}
+                {vis.price && <th className="py-3 px-2.5 w-24 whitespace-nowrap">السعر</th>}
+                {vis.quantity && <th className="py-3 px-2.5 w-20 whitespace-nowrap">الكمية</th>}
+                {vis.shippingMethod && (
                   <th className="py-3 px-2.5 w-40 whitespace-nowrap">طريقة الشحن</th>
                 )}
-                {isColVisible('col_6') && (
-                  <th className="py-3 px-2.5 w-24 whitespace-nowrap">الإجمالي</th>
-                )}
-                {isColVisible('col_7') && (
+                {vis.total && <th className="py-3 px-2.5 w-24 whitespace-nowrap">الإجمالي</th>}
+                {vis.supplier && (
                   <th className="py-3 px-2.5 min-w-[160px] whitespace-nowrap">المورد</th>
                 )}
-                {isColVisible('col_8') && (
-                  <th className="py-3 px-2.5 w-24 whitespace-nowrap">سعر التكلفة</th>
-                )}
-                {isColVisible('col_9') && (
-                  <th className="py-3 px-2.5 w-32 whitespace-nowrap">حالة الطلب</th>
-                )}
-                {isColVisible('col_10') && (
-                  <th className="py-3 px-2.5 min-w-[140px]">الملاحظات</th>
-                )}
+                {vis.costPrice && <th className="py-3 px-2.5 w-24 whitespace-nowrap">سعر التكلفة</th>}
+                {vis.status && <th className="py-3 px-2.5 w-32 whitespace-nowrap">حالة الطلب</th>}
+                {vis.notes && <th className="py-3 px-2.5 min-w-[140px]">الملاحظات</th>}
                 <th className="py-3 px-2 w-10"></th>
               </tr>
             </thead>
@@ -873,7 +908,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                 const rowTotal = (Number(row.price) || 0) * (Number(row.quantity) || 0);
                 return (
                   <tr key={row.localId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    {isColVisible('col_1') && (
+                    {vis.productImage && (
                       <td className="p-1.5 text-center">
                         {row.imageUrl ? (
                           <div className="inline-flex items-center gap-1.5">
@@ -916,7 +951,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         )}
                       </td>
                     )}
-                    {isColVisible('col_2') && (
+                    {vis.product && (
                       <td className="p-1.5">
                         <input
                           type="text"
@@ -927,7 +962,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         />
                       </td>
                     )}
-                    {isColVisible('col_3') && (
+                    {vis.price && (
                       <td className="p-1.5">
                         <input
                           type="number"
@@ -940,7 +975,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         />
                       </td>
                     )}
-                    {isColVisible('col_4') && (
+                    {vis.quantity && (
                       <td className="p-1.5">
                         <input
                           type="number"
@@ -953,7 +988,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         />
                       </td>
                     )}
-                    {isColVisible('col_5') && (
+                    {vis.shippingMethod && (
                       <td className="p-1.5">
                         <select
                           value={row.shippingMethod}
@@ -971,12 +1006,12 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         </select>
                       </td>
                     )}
-                    {isColVisible('col_6') && (
+                    {vis.total && (
                       <td className="p-1.5 font-num text-xs font-semibold text-teal-800 dark:text-teal-400 whitespace-nowrap px-2.5">
                         {rowTotal > 0 ? formatCurrency(rowTotal) : '0'}
                       </td>
                     )}
-                    {isColVisible('col_7') && (
+                    {vis.supplier && (
                       <td className="p-1.5">
                         <input
                           type="text"
@@ -988,7 +1023,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         />
                       </td>
                     )}
-                    {isColVisible('col_8') && (
+                    {vis.costPrice && (
                       <td className="p-1.5">
                         <input
                           type="number"
@@ -1001,7 +1036,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         />
                       </td>
                     )}
-                    {isColVisible('col_9') && (
+                    {vis.status && (
                       <td className="p-1.5">
                         <select
                           value={row.status}
@@ -1016,7 +1051,7 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                         </select>
                       </td>
                     )}
-                    {isColVisible('col_10') && (
+                    {vis.notes && (
                       <td className="p-1.5">
                         <input
                           type="text"
@@ -1055,10 +1090,25 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
               <span>إضافة</span>
             </button>
             <span className="text-xs text-slate-600 dark:text-slate-400 font-num">
-              {draftTotals.filledCount} بنود · إجمالي البيع:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">{formatCurrency(draftTotals.totalSales)}</strong> ·
-              التكلفة:{' '}
-              <strong className="text-slate-900 dark:text-slate-100">{formatCurrency(draftTotals.totalCost)}</strong>
+              {draftTotals.filledCount} بنود
+              {(vis.total || vis.price) && (
+                <>
+                  {' '}
+                  · إجمالي البيع:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {formatCurrency(draftTotals.totalSales)}
+                  </strong>
+                </>
+              )}
+              {vis.costPrice && (
+                <>
+                  {' '}
+                  · التكلفة:{' '}
+                  <strong className="text-slate-900 dark:text-slate-100">
+                    {formatCurrency(draftTotals.totalCost)}
+                  </strong>
+                </>
+              )}
             </span>
           </div>
 
@@ -1124,18 +1174,18 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
             <table className="w-full text-right border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-800/70 border-b border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  <th className="py-2.5 px-4 whitespace-nowrap">رقم الطلب</th>
+                  {vis.orderNo && <th className="py-2.5 px-4 whitespace-nowrap">رقم الطلب</th>}
                   <th className="py-2.5 px-4 whitespace-nowrap">التاريخ</th>
-                  <th className="py-2.5 px-4 whitespace-nowrap">المنتجات</th>
-                  <th className="py-2.5 px-4 whitespace-nowrap">الموردون</th>
-                  <th className="py-2.5 px-4 whitespace-nowrap">إجمالي البيع</th>
-                  <th className="py-2.5 px-4 whitespace-nowrap">إجمالي التكلفة</th>
-                  <th className="py-2.5 px-4 whitespace-nowrap">حالة الطلب</th>
+                  {vis.product && <th className="py-2.5 px-4 whitespace-nowrap">المنتجات</th>}
+                  {vis.supplier && <th className="py-2.5 px-4 whitespace-nowrap">الموردون</th>}
+                  {vis.total && <th className="py-2.5 px-4 whitespace-nowrap">إجمالي البيع</th>}
+                  {vis.costPrice && <th className="py-2.5 px-4 whitespace-nowrap">إجمالي التكلفة</th>}
+                  {vis.status && <th className="py-2.5 px-4 whitespace-nowrap">حالة الطلب</th>}
                   <th className="py-2.5 px-4 whitespace-nowrap">التحصيل</th>
                   <th className="py-2.5 px-4 whitespace-nowrap">إجراء</th>
                 </tr>
               </thead>
-                           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {filteredSavedOrders.map((ord) => (
                   <tr
                     key={ord.orderNo}
@@ -1143,31 +1193,43 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                       editingOrderNo === ord.orderNo ? 'bg-teal-50/50 dark:bg-teal-950/30' : ''
                     }`}
                   >
-                    <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => loadOrderIntoEditor(ord.orderNo)}
-                        className="text-teal-700 dark:text-teal-400 hover:underline font-num"
-                      >
-                        #{ord.orderNo}
-                      </button>
-                    </td>
+                    {vis.orderNo && (
+                      <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => loadOrderIntoEditor(ord.orderNo)}
+                          className="text-teal-700 dark:text-teal-400 hover:underline font-num"
+                        >
+                          #{ord.orderNo}
+                        </button>
+                      </td>
+                    )}
                     <td className="py-3 px-4 font-num text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
                       {ord.date}
                     </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 max-w-[220px] truncate">
-                      {ord.products.join('، ')} ({ord.itemsCount})
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
-                      {ord.suppliers.join('، ') || '-'}
-                    </td>
-                    <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
-                      {formatCurrency(ord.totalSales)}
-                    </td>
-                    <td className="py-3 px-4 font-num text-slate-600 dark:text-slate-400">
-                      {formatCurrency(ord.totalCost)}
-                    </td>
-                    <td className="py-3 px-4 text-xs">{renderStatusText(ord.status)}</td>
+                    {vis.product && (
+                      <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 max-w-[220px] truncate">
+                        {ord.products.join('، ')} ({ord.itemsCount})
+                      </td>
+                    )}
+                    {vis.supplier && (
+                      <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
+                        {ord.suppliers.join('، ') || '-'}
+                      </td>
+                    )}
+                    {vis.total && (
+                      <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
+                        {formatCurrency(ord.totalSales)}
+                      </td>
+                    )}
+                    {vis.costPrice && (
+                      <td className="py-3 px-4 font-num text-slate-600 dark:text-slate-400">
+                        {formatCurrency(ord.totalCost)}
+                      </td>
+                    )}
+                    {vis.status && (
+                      <td className="py-3 px-4 text-xs">{renderStatusText(ord.status)}</td>
+                    )}
                     <td className="py-3 px-4 text-xs">
                       <button
                         type="button"

@@ -125,8 +125,8 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
           <div className="flex items-center justify-between">
             <div className="w-11 h-11 rounded-2xl bg-white border border-slate-700/60 p-1 flex items-center justify-center shadow-sm overflow-hidden">
               <img
-                src="./assets/aistudio/1797050114138_5dc49d35.jpg"
-                alt="شعار تطبيق الغيث"
+                src="./assets/aistudio/1797279441877_42a7c9d0.jpg"
+                alt="شعار تطبيق حسابات سلة"
                 className="w-full h-full object-contain rounded-xl"
               />
             </div>
@@ -140,7 +140,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             </button>
           </div>
           <div>
-            <h1 className="text-xl font-bold font-display">الغيث — التطبيق مقفل</h1>
+            <h1 className="text-xl font-bold font-display">حسابات سلة — التطبيق مقفل</h1>
             <p className="text-xs text-slate-300 mt-0.5 truncate" dir="ltr">
               {user.email}
             </p>
@@ -361,7 +361,7 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
                 ) : (
                   <ShieldCheck className="w-4 h-4" />
                 )}
-                <span>تأكيد الاستعادة وفتح الغيث</span>
+                <span>تأكيد الاستعادة وفتح حسابات سلة</span>
               </button>
             </form>
           )}

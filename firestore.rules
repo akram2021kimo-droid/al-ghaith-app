@@ -134,6 +134,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidOrderColumnsConfig(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'productImage', 'product', 'price', 'quantity',
+          'shippingMethod', 'total', 'supplier', 'costPrice',
+          'status', 'notes', 'orderNo', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'productImage', 'product', 'price', 'quantity',
+          'shippingMethod', 'total', 'supplier', 'costPrice',
+          'status', 'notes', 'orderNo', 'updatedAt'
+        ]) &&
+        data.ownerId == userId &&
+        data.productImage is bool &&
+        data.product is bool &&
+        data.price is bool &&
+        data.quantity is bool &&
+        data.shippingMethod is bool &&
+        data.total is bool &&
+        data.supplier is bool &&
+        data.costPrice is bool &&
+        data.status is bool &&
+        data.notes is bool &&
+        data.orderNo is bool &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidOrderItem(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'id', 'orderNo', 'date', 'product', 'price', 'quantity',
@@ -367,10 +393,31 @@ service cloud.firestore {
 
     function isValidAppUpdateConfig(data) {
       return data.keys().hasAll(['updatesEnabled', 'updatedByUid', 'updatedAt']) &&
-        data.keys().hasOnly(['updatesEnabled', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['updatesEnabled', 'latestVersion', 'releaseNotes', 'updatedByUid', 'updatedAt']) &&
         data.updatesEnabled is bool &&
+        (!('latestVersion' in data) || (data.latestVersion is string && data.latestVersion.size() <= 32)) &&
+        (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 400)) &&
         data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data, messageId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'senderEmail', 'senderName',
+          'recipientEmail', 'message', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'senderEmail', 'senderName',
+          'recipientEmail', 'message', 'status', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.senderEmail is string && data.senderEmail.size() <= 200 &&
+        data.senderName is string && data.senderName.size() <= 120 &&
+        data.recipientEmail == 'akram2021kimo@gmail.com' &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 2000 &&
+        data.status in ['new', 'read'] &&
+        data.createdAt is timestamp;
     }
 
     // 1. Admins registry
@@ -539,9 +586,17 @@ service cloud.firestore {
         allow get: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) && hasActiveSubscription(userId);
         allow list: if isVerified() && isOwner(userId) && existing().ownerId == request.auth.uid && hasActiveSubscription(userId);
         allow create: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) &&
-          isValidWorkspaceSettings(incoming(), userId) && incoming().updatedAt == request.time && hasActiveSubscription(userId);
+          (
+            (docId == 'settings' && isValidWorkspaceSettings(incoming(), userId)) ||
+            (docId == 'orderColumns' && isValidOrderColumnsConfig(incoming(), userId))
+          ) &&
+          incoming().updatedAt == request.time && hasActiveSubscription(userId);
         allow update: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) &&
-          isValidWorkspaceSettings(incoming(), userId) && incoming().ownerId == existing().ownerId &&
+          (
+            (docId == 'settings' && isValidWorkspaceSettings(incoming(), userId)) ||
+            (docId == 'orderColumns' && isValidOrderColumnsConfig(incoming(), userId))
+          ) &&
+          incoming().ownerId == existing().ownerId &&
           incoming().updatedAt == request.time && hasActiveSubscription(userId);
         allow delete: if isVerified() && isOwner(userId) && isValidId(userId) && isValidId(docId) && hasActiveSubscription(userId);
       }
@@ -634,8 +689,26 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(configId) && configId == 'updateControl' &&
         isValidAppUpdateConfig(incoming()) && incoming().updatedByUid == request.auth.uid &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['updatesEnabled', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['updatesEnabled', 'latestVersion', 'releaseNotes', 'updatedByUid', 'updatedAt']);
       allow delete: if false;
+    }
+
+    // 7. Support messages sent silently from Contact Us modal
+    match /supportMessages/{messageId} {
+      allow get: if isAdmin() || (isVerified() && isValidId(messageId) && existing().ownerId == request.auth.uid);
+      allow list: if isAdmin() || (isVerified() && existing().ownerId == request.auth.uid);
+      allow create: if isVerified() && isValidId(messageId) &&
+        isValidSupportMessage(incoming(), messageId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(messageId) &&
+        isValidSupportMessage(incoming(), messageId) &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(messageId);
     }
   }
 }

@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Wallet,
   BarChart3,
+  LayoutGrid,
   Settings,
   Truck,
   X,
@@ -31,6 +32,8 @@ import {
 } from 'lucide-react';
 import {
   AppState,
+  OrderFieldKey,
+  OrderFieldVisibility,
   SheetId,
   UserBackupMeta,
   UserSecurityConfig,
@@ -42,12 +45,17 @@ import {
   checkUserIsAdmin,
   clearUserOfflineAccessCache,
   evaluateSubscriptionObject,
-  fetchAppUpdatesEnabled,
+  fetchAppUpdateControl,
   readCachedAdminStatus,
   readCachedSubscription,
   redeemActivationCode,
   verifyUserSubscription,
 } from './services/subscriptionService';
+import {
+  APP_VERSION,
+  compareVersions,
+  isStandaloneCapacitorNative,
+} from './config/appVersion';
 import {
   fetchUserBackupMeta,
   fetchUserSecurity,
@@ -56,6 +64,14 @@ import {
   restoreEncryptedUserBackup,
   saveEncryptedUserBackup,
 } from './services/securityAndBackupService';
+import {
+  DEFAULT_ORDER_FIELD_VISIBILITY,
+  fetchAndSyncOrderFieldVisibility,
+  readLocalOrderFieldVisibility,
+  syncOrderFieldVisibilityToCloud,
+  writeLocalOrderFieldVisibility,
+} from './services/systemSettingsService';
+import { sendSupportContactMessage } from './services/supportContactService';
 import { computeCashboxLedger, formatCurrency, useAppStore } from './store/useAppStore';
 import { OrdersSheet } from './components/OrdersSheet';
 import { SuppliersSheet } from './components/SuppliersSheet';
@@ -73,6 +89,8 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { HomeScreen } from './components/HomeScreen';
 import { SecurityConfirmModal } from './components/SecurityConfirmModal';
 import { SideMenuDrawer } from './components/SideMenuDrawer';
+import { ContactUsModal } from './components/ContactUsModal';
+import { SystemManagementModal } from './components/SystemManagementModal';
 import {
   CURRENCY_OPTIONS,
   applyDarkMode,
@@ -80,6 +98,7 @@ import {
   getSavedDarkMode,
   setSavedCurrencyCode,
 } from './utils/currency';
+import { getStoreBranding, StoreBranding } from './utils/storeBranding';
 
 interface SheetNavItem {
   id: SheetId;
@@ -98,6 +117,15 @@ const ALL_SHEETS: SheetNavItem[] = [
 ];
 
 type LockReason = 'none' | 'expired' | 'revoked' | 'device_mismatch' | 'unverified';
+
+function formatExpiryArabic(ms: number | undefined): string {
+  if (!ms) return '-';
+  return new Date(ms).toLocaleDateString('ar-EG', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 function checkUrlHasAdminTrigger(): boolean {
   if (typeof window === 'undefined') return false;
@@ -155,9 +183,19 @@ export default function App() {
   const [activeSheet, setActiveSheet] = useState<SheetId>('home');
   const [showMoreSheet, setShowMoreSheet] = useState(false);
   const [showSideMenu, setShowSideMenu] = useState(false);
+  const [showContactModal, setShowContactModal] = useState(false);
+  const [showSystemManagementModal, setShowSystemManagementModal] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [apkUpdateModal, setApkUpdateModal] = useState<{
+    version: string;
+    notes: string;
+  } | null>(null);
   const [showShippingModal, setShowShippingModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [storeBranding, setStoreBranding] = useState<StoreBranding>(() => getStoreBranding());
+  const [orderFieldVisibility, setOrderFieldVisibility] = useState<OrderFieldVisibility>(() =>
+    readLocalOrderFieldVisibility()
+  );
   const [currencyCode, setCurrencyCode] = useState<string>(() => getSavedCurrencyCode());
   const [darkMode, setDarkMode] = useState<boolean>(() => getSavedDarkMode());
   const [toast, setToast] = useState<{
@@ -239,7 +277,7 @@ export default function App() {
     const shareUrl = window.location.origin;
     const shareData = {
       title: 'حسابات سلة',
-      text: 'تطبيق حسابات سلة لإدارة الطلبات والموردين والسداد والصندوق والتقارير',
+      text: 'تطبيق حسابات سلة لإدارة حسابات المتجر الإلكتروني والطلبات والموردين والصندوق والتقارير',
       url: shareUrl,
     };
     if (navigator.share) {
@@ -261,28 +299,47 @@ export default function App() {
   const handleCheckForAppUpdate = useCallback(async () => {
     if (checkingUpdate) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      notify('يرجى الاتصال بالإنترنت للتحقق من وجود تحديثات', 'error');
+      notify(
+        `وضع بدون إنترنت — الإصدار الحالي (${APP_VERSION}) يعمل محلياً دون اتصال`,
+        'info',
+        4000
+      );
       return;
     }
 
     setCheckingUpdate(true);
+    let updateInfo;
+    try {
+      updateInfo = await fetchAppUpdateControl();
+    } catch {
+      notify(
+        'تعذر الوصول للخادم للتحقق من التحديث، التطبيق يعمل ببياناتك المحلية بأمان',
+        'error'
+      );
+      setCheckingUpdate(false);
+      return;
+    }
 
-    // المدير يتجاوز شرط التحديث للمستخدمين ويبدأ التحديث مباشرة دون شرط
-    if (!isAdmin) {
-      let updatesEnabled = false;
-      try {
-        updatesEnabled = await fetchAppUpdatesEnabled();
-      } catch {
-        notify('يرجى الاتصال بالإنترنت للتحقق من وجود تحديثات', 'error');
-        setCheckingUpdate(false);
-        return;
-      }
+    const remoteVersion = updateInfo.latestVersion.trim();
+    const isSameOrOlderVersion =
+      Boolean(remoteVersion) && compareVersions(remoteVersion, APP_VERSION) <= 0;
 
-      if (!updatesEnabled) {
-        setCheckingUpdate(false);
-        notify('لا يوجد تحديث، أنت الآن في آخر إصدار', 'info');
-        return;
-      }
+    if (!updateInfo.updatesEnabled || isSameOrOlderVersion) {
+      setCheckingUpdate(false);
+      notify(`لا توجد تحديثات متاحة حالياً، أنت على أحدث إصدار (${APP_VERSION})`, 'info');
+      return;
+    }
+
+    // Standalone Capacitor APK runs from local bundled dist/ files:
+    // Never open external browser URLs or reload pointlessly; show safe in-app APK notice instead.
+    if (isStandaloneCapacitorNative()) {
+      setCheckingUpdate(false);
+      setShowSideMenu(false);
+      setApkUpdateModal({
+        version: remoteVersion || 'إصدار جديد',
+        notes: updateInfo.releaseNotes,
+      });
+      return;
     }
 
     notify('جاري تحديث التطبيق إلى أحدث إصدار...', 'info', 4000);
@@ -335,20 +392,20 @@ export default function App() {
         }
       }
 
-      // تحديث ملفات التطبيق الثابتة فقط دون مسح بيانات المحاسبة في localStorage أو IndexedDB
+      // Refresh static asset caches only; never clear localStorage or IndexedDB accounting data
       if (!activatedUpdate && typeof window !== 'undefined' && 'caches' in window) {
         const keys = await window.caches.keys();
         await Promise.all(keys.map((key) => window.caches.delete(key)));
       }
     } catch {
-      // المتابعة لإعادة التحميل لجلب أحدث ملفات التطبيق أونلاين
+      // Proceed with reload so the browser fetches latest app assets online
     } finally {
       setCheckingUpdate(false);
       window.setTimeout(() => {
         window.location.reload();
       }, 650);
     }
-  }, [checkingUpdate, isAdmin, notify]);
+  }, [checkingUpdate, notify]);
 
   const evaluateAccess = useCallback(
     async (currentUser: User | null) => {
@@ -428,6 +485,7 @@ export default function App() {
         if (hasOptimisticAccess) {
           return;
         }
+        // Fallback to local offline caches before locking access on network errors
         if (readCachedAdminStatus(currentUser.uid)) {
           setIsAdmin(true);
           setSubscription(null);
@@ -648,22 +706,25 @@ export default function App() {
 
   const isSubscriptionExpired = Boolean(
     !isAdmin &&
-      subscription &&
-      subscription.expiresAtMs > 0 &&
-      subscription.expiresAtMs <= Date.now()
+    subscription &&
+    subscription.expiresAtMs > 0 &&
+    subscription.expiresAtMs <= Date.now()
   );
 
   const effectiveLockReason: LockReason = isAdmin
     ? 'none'
     : isSubscriptionExpired
-      ? 'expired'
-      : lockReason;
+    ? 'expired'
+    : lockReason;
 
   const canAccessWorkspace = Boolean(
-    authReady && user && (isAdmin || (accessGranted && !isSubscriptionExpired))
+    authReady &&
+    user &&
+    (isAdmin || (accessGranted && !isSubscriptionExpired))
   );
   const workspaceUid = canAccessWorkspace && user ? user.uid : null;
 
+  // Active runtime check to instantly lock out any subscriber whose subscription has expired
   useEffect(() => {
     if (isAdmin || !user || !subscription || !subscription.expiresAtMs) return;
 
@@ -692,6 +753,7 @@ export default function App() {
     };
   }, [isAdmin, user, subscription]);
 
+  // Load user PIN security config & cloud backup metadata offline-first
   useEffect(() => {
     let active = true;
     if (!workspaceUid || !user) {
@@ -780,6 +842,75 @@ export default function App() {
     };
   }, [workspaceUid, user]);
 
+  // Load & background-sync Orders field visibility (Offline-First localStorage + Firebase)
+  useEffect(() => {
+    let active = true;
+    const localVis = readLocalOrderFieldVisibility(workspaceUid);
+    setOrderFieldVisibility(localVis);
+
+    if (!workspaceUid) return;
+
+    const syncNow = () => {
+      void fetchAndSyncOrderFieldVisibility(workspaceUid)
+        .then((synced) => {
+          if (active) setOrderFieldVisibility(synced);
+        })
+        .catch(() => {
+          // Keep offline cache silently
+        });
+    };
+
+    syncNow();
+    window.addEventListener('online', syncNow);
+    return () => {
+      active = false;
+      window.removeEventListener('online', syncNow);
+    };
+  }, [workspaceUid]);
+
+  const handleToggleOrderField = useCallback(
+    (field: OrderFieldKey) => {
+      setOrderFieldVisibility((prev) => {
+        const next: OrderFieldVisibility = {
+          ...DEFAULT_ORDER_FIELD_VISIBILITY,
+          ...prev,
+          [field]: !prev[field],
+        };
+        writeLocalOrderFieldVisibility(workspaceUid, next);
+        if (workspaceUid) {
+          void syncOrderFieldVisibilityToCloud(workspaceUid, next).catch(() => {
+            // Marked pending for next online sync
+          });
+        }
+        return next;
+      });
+    },
+    [workspaceUid]
+  );
+
+  const handleSubmitContactMessage = useCallback(
+    (message: string) => {
+      if (!user) {
+        notify('يرجى تسجيل الدخول لإرسال رسالتك', 'error');
+        return;
+      }
+      void sendSupportContactMessage(user, message)
+        .then(() => {
+          notify('تم إرسال رسالتك بنجاح', 'success');
+        })
+        .catch((err: unknown) => {
+          const isOfflineErr = err instanceof Error && err.message === 'offline';
+          notify(
+            isOfflineErr
+              ? 'تعذر إرسال الرسالة لعدم توفر اتصال بالإنترنت، يرجى المحاولة عند توفر الاتصال'
+              : 'تعذر إرسال الرسالة حالياً، يرجى المحاولة لاحقاً',
+            'error'
+          );
+        });
+    },
+    [notify, user]
+  );
+
   const {
     state,
     loadingWorkspace,
@@ -806,6 +937,7 @@ export default function App() {
     restoreWorkspaceState,
   } = useAppStore(workspaceUid);
 
+  // Debounced encrypted auto-sync after workspace finishes loading
   useEffect(() => {
     const justFinishedLoading = prevLoadingWorkspaceRef.current && !loadingWorkspace;
     prevLoadingWorkspaceRef.current = loadingWorkspace;
@@ -820,11 +952,8 @@ export default function App() {
 
     if (!autoSyncEnabled || currentSig === lastSyncedSigRef.current) return;
 
-    if (
-      !hasAnyAccountingData(state) &&
-      backupMeta &&
-      backupMeta.ordersCount + backupMeta.suppliersCount + backupMeta.paymentsCount > 0
-    ) {
+    // Protect existing non-empty cloud backup from accidental blank-state overwrite
+    if (!hasAnyAccountingData(state) && backupMeta && backupMeta.ordersCount + backupMeta.suppliersCount + backupMeta.paymentsCount > 0) {
       return;
     }
 
@@ -931,7 +1060,7 @@ export default function App() {
         <div className="min-h-screen bg-[#F5F7FA] dark:bg-slate-950 flex items-center justify-center p-4" dir="rtl">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl px-8 py-8 flex flex-col items-center gap-3 shadow-sm">
             <img
-              src="./assets/aistudio/1797050114138_5dc49d35.jpg"
+              src="./assets/aistudio/1797279441877_42a7c9d0.jpg"
               alt="شعار تطبيق حسابات سلة"
               className="w-14 h-14 rounded-2xl object-contain bg-white border border-slate-200 p-1 shadow-xs"
             />
@@ -1014,12 +1143,12 @@ export default function App() {
               className="flex items-center gap-2 min-w-0 select-none cursor-default"
             >
               <img
-                src="./assets/aistudio/1797050114138_5dc49d35.jpg"
+                src="./assets/aistudio/1797279441877_42a7c9d0.jpg"
                 alt="شعار تطبيق حسابات سلة"
                 className="w-8 h-8 rounded-xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-0.5 shadow-xs shrink-0"
               />
               <span className="text-base md:text-lg font-bold font-display text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-                حسابات سلة — إدارة حسابات المتجر الإلكتروني
+                {storeBranding.storeName.trim() || 'حسابات سلة'}
               </span>
             </div>
           </div>
@@ -1092,6 +1221,7 @@ export default function App() {
                 {activeSheet === 'home' && (
                   <HomeScreen
                     state={state}
+                    branding={storeBranding}
                     onSelectSheet={selectSheet}
                     onOpenShippingModal={() => setShowShippingModal(true)}
                     onOpenSettings={() => setShowSettingsModal(true)}
@@ -1112,6 +1242,7 @@ export default function App() {
                     onRequestSecureDelete={requestSecureDelete}
                     onNotify={notify}
                     onBatchImportSallaOrders={batchImportSallaOrders}
+                    fieldVisibility={orderFieldVisibility}
                   />
                 )}
 
@@ -1281,6 +1412,8 @@ export default function App() {
           isAdmin={isAdmin}
           subscription={subscription}
           state={state}
+          branding={storeBranding}
+          onBrandingUpdated={setStoreBranding}
           shippingCompaniesCount={state.shippingCompanies.length}
           securityConfig={securityConfig}
           backupMeta={backupMeta}
@@ -1320,8 +1453,88 @@ export default function App() {
           onToggleDarkMode={handleToggleDarkMode}
           onShareApp={handleShareApp}
           onCheckForUpdate={handleCheckForAppUpdate}
+          onOpenContact={() => setShowContactModal(true)}
+          onOpenSystemManagement={() => setShowSystemManagementModal(true)}
           checkingUpdate={checkingUpdate}
         />
+
+        {/* Background Support Contact Modal */}
+        <ContactUsModal
+          isOpen={showContactModal}
+          onClose={() => setShowContactModal(false)}
+          onSubmitMessage={handleSubmitContactMessage}
+          onNotify={notify}
+        />
+
+        {/* System Management (11 Orders Field Toggles) */}
+        <SystemManagementModal
+          isOpen={showSystemManagementModal}
+          onClose={() => setShowSystemManagementModal(false)}
+          visibility={orderFieldVisibility}
+          onToggleField={handleToggleOrderField}
+        />
+
+        {/* Standalone APK Update Notice Modal (no external browser redirects) */}
+        {apkUpdateModal && (
+          <div
+            className="fixed inset-0 z-[65] bg-black/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
+            dir="rtl"
+            onClick={() => setApkUpdateModal(null)}
+          >
+            <div
+              className="w-full md:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl md:rounded-2xl p-5 space-y-4 shadow-xl border border-slate-200 dark:border-slate-800"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto md:hidden" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  يتوفر تحديث جديد لتطبيق حسابات سلة
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setApkUpdateModal(null)}
+                  aria-label="إغلاق"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600 dark:text-slate-300">الإصدار المثبت حالياً:</span>
+                  <span className="font-num font-bold text-slate-900 dark:text-slate-100">
+                    {APP_VERSION}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600 dark:text-slate-300">الإصدار المتاح:</span>
+                  <span className="font-num font-bold text-teal-800 dark:text-teal-300">
+                    {apkUpdateModal.version}
+                  </span>
+                </div>
+              </div>
+
+              {apkUpdateModal.notes && (
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                  {apkUpdateModal.notes}
+                </div>
+              )}
+
+              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                بما أن التطبيق يعمل كنسخة أندرويد مستقلة (Standalone APK) بملفاته المحلية، يرجى تثبيت ملف APK المحدّث فوق النسخة الحالية؛ وستبقى جميع بياناتك المحاسبية المحلية والسحابية محفوظة بالكامل.
+              </p>
+
+              <button
+                type="button"
+                onClick={() => setApkUpdateModal(null)}
+                className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors"
+              >
+                حسناً
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -1379,7 +1592,7 @@ export default function App() {
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <LogIn className="w-4 h-4" />
-                      )}
+                  )}
                   <span>تسجيل الدخول بحساب المدير</span>
                 </button>
               </div>

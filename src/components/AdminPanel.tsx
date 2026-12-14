@@ -16,21 +16,27 @@ import {
   KeyRound,
   LockKeyhole,
   ShoppingBag,
+  MessageSquare,
 } from 'lucide-react';
-import { AdminCodeRow, AdminPinRecoveryInfo } from '../types';
+import { AdminCodeRow, AdminPinRecoveryInfo, SupportMessageRecord } from '../types';
 import {
   createActivationCode,
   extendCodeAndSubscription,
   fetchAdminCodesList,
-  fetchAppUpdatesEnabled,
-  setAppUpdatesEnabled,
+  fetchAppUpdateControl,
+  saveAppUpdateControl,
   setCodeAndSubscriptionStatus,
   unbindSubscriberDevice,
 } from '../services/subscriptionService';
+import { APP_VERSION } from '../config/appVersion';
 import {
   createAdminPinRecoveryToken,
   fetchAdminPinRecoveries,
 } from '../services/securityAndBackupService';
+import {
+  fetchAdminSupportMessages,
+  markSupportMessageRead,
+} from '../services/supportContactService';
 import { SallaTestModal } from './SallaTestModal';
 
 interface AdminPanelProps {
@@ -93,20 +99,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
   const [recoveryMap, setRecoveryMap] = useState<Map<string, AdminPinRecoveryInfo>>(new Map());
   const [latestRecoveryModal, setLatestRecoveryModal] = useState<AdminPinRecoveryInfo | null>(null);
   const [updatesEnabled, setUpdatesEnabled] = useState(false);
+  const [latestUpdateVersion, setLatestUpdateVersion] = useState('');
+  const [updateReleaseNotes, setUpdateReleaseNotes] = useState('');
   const [togglingUpdates, setTogglingUpdates] = useState(false);
   const [showSallaTestModal, setShowSallaTestModal] = useState(false);
+  const [supportMessages, setSupportMessages] = useState<SupportMessageRecord[]>([]);
+  const [showInbox, setShowInbox] = useState(false);
 
   const loadCodes = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, recoveries, remoteUpdateFlag] = await Promise.all([
+      const [list, recoveries, remoteUpdateCtrl, inboxMessages] = await Promise.all([
         fetchAdminCodesList(),
         fetchAdminPinRecoveries(),
-        fetchAppUpdatesEnabled().catch(() => false),
+        fetchAppUpdateControl().catch(() => ({
+          updatesEnabled: false,
+          latestVersion: '',
+          releaseNotes: '',
+          updatedAtMs: 0,
+        })),
+        fetchAdminSupportMessages().catch(() => [] as SupportMessageRecord[]),
       ]);
       setRows(list);
       setRecoveryMap(recoveries);
-      setUpdatesEnabled(remoteUpdateFlag);
+      setUpdatesEnabled(remoteUpdateCtrl.updatesEnabled);
+      setLatestUpdateVersion(remoteUpdateCtrl.latestVersion);
+      setUpdateReleaseNotes(remoteUpdateCtrl.releaseNotes);
+      setSupportMessages(inboxMessages);
     } catch {
       onNotify('تعذر تحميل قائمة الأكواد والمشتركين', 'error');
     } finally {
@@ -118,20 +137,56 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
     void loadCodes();
   }, [loadCodes]);
 
+  const handleMarkMessageRead = async (msgId: string) => {
+    try {
+      await markSupportMessageRead(msgId);
+      setSupportMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, status: 'read' } : m))
+      );
+    } catch {
+      onNotify('تعذر تحديث حالة الرسالة', 'error');
+    }
+  };
+
   const handleToggleUserUpdates = async () => {
     const nextValue = !updatesEnabled;
     setTogglingUpdates(true);
     try {
-      const saved = await setAppUpdatesEnabled(nextValue);
-      setUpdatesEnabled(saved);
+      const saved = await saveAppUpdateControl({
+        updatesEnabled: nextValue,
+        latestVersion: latestUpdateVersion,
+        releaseNotes: updateReleaseNotes,
+      });
+      setUpdatesEnabled(saved.updatesEnabled);
+      setLatestUpdateVersion(saved.latestVersion);
+      setUpdateReleaseNotes(saved.releaseNotes);
       onNotify(
-        saved
+        saved.updatesEnabled
           ? 'تم تفعيل التحديث للمستخدمين بنجاح'
           : 'تم إيقاف التحديث للمستخدمين',
-        saved ? 'success' : 'info'
+        saved.updatesEnabled ? 'success' : 'info'
       );
     } catch {
       onNotify('تعذر حفظ حالة التحديث، تأكد من الاتصال بالإنترنت', 'error');
+    } finally {
+      setTogglingUpdates(false);
+    }
+  };
+
+  const handleSaveUpdateMetadata = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTogglingUpdates(true);
+    try {
+      const saved = await saveAppUpdateControl({
+        updatesEnabled,
+        latestVersion: latestUpdateVersion,
+        releaseNotes: updateReleaseNotes,
+      });
+      setLatestUpdateVersion(saved.latestVersion);
+      setUpdateReleaseNotes(saved.releaseNotes);
+      onNotify('تم حفظ رقم الإصدار وملاحظات التحديث بنجاح', 'success');
+    } catch {
+      onNotify('تعذر حفظ بيانات التحديث، تأكد من الاتصال بالإنترنت', 'error');
     } finally {
       setTogglingUpdates(false);
     }
@@ -278,7 +333,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
         <div className="flex items-center gap-2.5 min-w-0">
           <ShieldCheck className="w-5 h-5 text-teal-400 shrink-0" />
           <h1 className="text-base md:text-lg font-bold font-display truncate">
-            الغيث — لوحة تحكم المدير (الاشتراكات والأكواد)
+            حسابات سلة — لوحة تحكم المدير (الاشتراكات والأكواد)
           </h1>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -326,65 +381,112 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
           </div>
         </section>
 
-        {/* Global App Update Control Toggle */}
-        <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 md:p-5 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+        {/* Global App Update Control Toggle & Version Info */}
+        <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 md:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                  updatesEnabled
+                    ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                <RefreshCw className={`w-5 h-5 ${togglingUpdates ? 'animate-spin' : ''}`} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm md:text-base font-bold text-slate-900 dark:text-slate-100">
+                    تفعيل التحديث للمستخدمين
+                  </h2>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      updatesEnabled
+                        ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {updatesEnabled ? 'مفعل' : 'متوقف'}
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-num">
+                    (الإصدار الحالي: {APP_VERSION})
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  عند التفعيل سيتمكن المستخدمون من التحقق وتحديث التطبيق عند الضغط على «البحث عن تحديث» من القائمة الجانبية.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={updatesEnabled}
+              aria-label="تفعيل التحديث للمستخدمين"
+              disabled={loading || togglingUpdates}
+              onClick={() => void handleToggleUserUpdates()}
+              className={`min-h-[42px] px-3.5 rounded-xl border inline-flex items-center gap-3 font-semibold text-xs transition-colors disabled:opacity-60 shrink-0 ${
                 updatesEnabled
-                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                  ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
               }`}
             >
-              <RefreshCw className={`w-5 h-5 ${togglingUpdates ? 'animate-spin' : ''}`} />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm md:text-base font-bold text-slate-900 dark:text-slate-100">
-                  تفعيل التحديث للمستخدمين
-                </h2>
+              <span>{updatesEnabled ? 'مفعل' : 'متوقف'}</span>
+              <span
+                className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center ${
+                  updatesEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'
+                }`}
+              >
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                    updatesEnabled
-                      ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300'
-                      : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                  className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                    updatesEnabled ? '-translate-x-5' : 'translate-x-0'
                   }`}
-                >
-                  {updatesEnabled ? 'مفعل' : 'متوقف'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                عند التفعيل سيتمكن المستخدمون من تحديث التطبيق عند الضغط على «البحث عن تحديث» من القائمة الجانبية.
-              </p>
-            </div>
+                />
+              </span>
+            </button>
           </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={updatesEnabled}
-            aria-label="تفعيل التحديث للمستخدمين"
-            disabled={loading || togglingUpdates}
-            onClick={() => void handleToggleUserUpdates()}
-            className={`min-h-[42px] px-3.5 rounded-xl border inline-flex items-center gap-3 font-semibold text-xs transition-colors disabled:opacity-60 shrink-0 ${
-              updatesEnabled
-                ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-100 dark:hover:bg-emerald-900/50'
-                : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
-            }`}
+          <form
+            onSubmit={handleSaveUpdateMetadata}
+            className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
           >
-            <span>{updatesEnabled ? 'مفعل' : 'متوقف'}</span>
-            <span
-              className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center ${
-                updatesEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-600'
-              }`}
-            >
-              <span
-                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
-                  updatesEnabled ? '-translate-x-5' : 'translate-x-0'
-                }`}
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                رقم الإصدار الجديد (اختياري)
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                maxLength={32}
+                value={latestUpdateVersion}
+                onChange={(e) => setLatestUpdateVersion(e.target.value)}
+                placeholder="1.0.1"
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-num focus:bg-white dark:focus:bg-slate-900 focus:border-teal-600 focus:outline-none"
               />
-            </span>
-          </button>
+            </div>
+            <div className="md:col-span-6">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                ملاحظات التحديث للمستخدمين (اختياري)
+              </label>
+              <input
+                type="text"
+                maxLength={400}
+                value={updateReleaseNotes}
+                onChange={(e) => setUpdateReleaseNotes(e.target.value)}
+                placeholder="مثال: تحسينات في الأداء وإصلاحات..."
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs focus:bg-white dark:focus:bg-slate-900 focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+            <div className="md:col-span-3">
+              <button
+                type="submit"
+                disabled={loading || togglingUpdates}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
+              >
+                حفظ رقم الإصدار
+              </button>
+            </div>
+          </form>
         </section>
 
         {/* Salla Products Connection Test Card */}
@@ -411,6 +513,88 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
             <ShoppingBag className="w-4 h-4" />
             <span>اختبار استيراد من سلة (الاسم والسعر فقط)</span>
           </button>
+        </section>
+
+        {/* User Support Messages Inbox */}
+        <section className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowInbox((prev) => !prev)}
+            className="w-full p-4 md:p-5 flex items-center justify-between gap-3 text-right hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <MessageSquare className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm md:text-base font-bold text-slate-900 dark:text-slate-100">
+                    رسائل تواصل معنا من المستخدمين
+                  </h2>
+                  {supportMessages.filter((m) => m.status === 'new').length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-900/50 text-rose-800 dark:text-rose-200 text-[11px] font-bold font-num">
+                      {supportMessages.filter((m) => m.status === 'new').length} جديد
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  عرض الرسائل الواردة من نافذة «تواصل معنا» ({supportMessages.length} رسالة)
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold text-teal-700 dark:text-teal-400 shrink-0">
+              {showInbox ? 'إخفاء' : 'عرض الرسائل'}
+            </span>
+          </button>
+
+          {showInbox && (
+            <div className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 max-h-96 overflow-y-auto thin-scroll">
+              {supportMessages.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                  لا توجد رسائل واردة حالياً.
+                </div>
+              ) : (
+                supportMessages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`p-4 space-y-2 ${
+                      msg.status === 'new' ? 'bg-teal-50/40 dark:bg-teal-950/20' : ''
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                          {msg.senderName || 'مستخدم'}
+                        </span>
+                        {msg.senderEmail && (
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-num mr-2" dir="ltr">
+                            ({msg.senderEmail})
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-slate-400 font-num">
+                          {formatDateTime(msg.createdAtMs)}
+                        </span>
+                        {msg.status === 'new' && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkMessageRead(msg.id)}
+                            className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-semibold"
+                          >
+                            تمت القراءة
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                      {msg.message}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </section>
 
         {/* Generator Card */}

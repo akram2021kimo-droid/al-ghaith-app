@@ -19,7 +19,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
       <button
         type="button"
         onClick={() => void install()}
-        title="تثبيت تطبيق الغيث على الهاتف"
+        title="تثبيت تطبيق حسابات سلة على الهاتف"
         className="min-h-[38px] px-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
       >
         <Download className="w-3.5 h-3.5" />
@@ -34,7 +34,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
         <button
           type="button"
           onClick={() => setShowGuide(true)}
-          title="تثبيت الغيث على الآيفون"
+          title="تثبيت حسابات سلة على الآيفون"
           className="min-h-[38px] px-2.5 rounded-xl border border-teal-200 dark:border-teal-800/70 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
         >
           <Smartphone className="w-3.5 h-3.5" />
@@ -52,7 +52,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">تثبيت الغيث كتطبيق مستقل</h3>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">تثبيت حسابات سلة كتطبيق مستقل</h3>
                 <button
                   type="button"
                   onClick={() => setShowGuide(false)}

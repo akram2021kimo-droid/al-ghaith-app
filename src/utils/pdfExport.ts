@@ -242,7 +242,7 @@ export async function exportTableToArabicPdf(options: PdfExportOptions): Promise
 
       const brandEl = doc.createElement('div');
       brandEl.className = 'brand';
-      brandEl.textContent = 'الغيث — اداره حسابات المتجر الإلكتروني';
+      brandEl.textContent = 'حسابات سلة — إدارة حسابات المتجر الإلكتروني';
       storeText.appendChild(brandEl);
 
       storeIdentity.appendChild(storeText);
@@ -250,7 +250,7 @@ export async function exportTableToArabicPdf(options: PdfExportOptions): Promise
     } else {
       const brandEl = doc.createElement('div');
       brandEl.className = 'brand';
-      brandEl.textContent = 'الغيث — اداره حسابات المتجر الإلكتروني';
+      brandEl.textContent = 'حسابات سلة — إدارة حسابات المتجر الإلكتروني';
       titleWrap.appendChild(brandEl);
     }
 
@@ -349,8 +349,8 @@ export async function exportTableToArabicPdf(options: PdfExportOptions): Promise
     const footerNote = doc.createElement('div');
     footerNote.className = 'footer-note';
     footerNote.textContent = effectiveStoreName
-      ? `${effectiveStoreName} — تم إنشاء هذا التقرير عبر برنامج الغيث — عدد السجلات: ${rows.length}`
-      : `تم إنشاء هذا التقرير عبر برنامج الغيث — عدد السجلات: ${rows.length}`;
+      ? `${effectiveStoreName} — تم إنشاء هذا التقرير عبر تطبيق حسابات سلة — عدد السجلات: ${rows.length}`
+      : `تم إنشاء هذا التقرير عبر تطبيق حسابات سلة — عدد السجلات: ${rows.length}`;
     doc.body.appendChild(footerNote);
 
     if (logoImgEl) {

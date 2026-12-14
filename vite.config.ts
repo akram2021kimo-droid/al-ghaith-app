@@ -16,16 +16,16 @@ export default defineConfig(() => {
         includeAssets: [
           '.well-known/assetlinks.json',
           'manifest.json',
-          'assets/aistudio/1797050114138_5dc49d35.jpg',
+          'assets/aistudio/1797279441877_42a7c9d0.jpg',
         ],
         manifest: {
           id: './',
-          name: 'الغيث — اداره حسابات المتجر الإلكتروني',
-          short_name: 'الغيث',
+          name: 'حسابات سلة — إدارة حسابات المتجر الإلكتروني',
+          short_name: 'حسابات سلة',
           description:
-            'برنامج الغيث المحاسبي لإدارة الطلبات والموردين والسداد والصندوق والتقارير والعمل دون اتصال.',
+            'تطبيق حسابات سلة لإدارة الطلبات والموردين والسداد والصندوق والتقارير والعمل دون اتصال.',
           theme_color: '#0f766e',
-          background_color: '#F5F7FA',
+          background_color: '#FFFFFF',
           display: 'standalone',
           display_override: ['standalone', 'fullscreen', 'minimal-ui'],
           orientation: 'portrait-primary',
@@ -36,19 +36,19 @@ export default defineConfig(() => {
           scope: './',
           icons: [
             {
-              src: './app-icon-192-v2.png',
+              src: './icon-192.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: './app-icon-512-v2.png',
+              src: './icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: './app-icon-maskable-512-v2.png',
+              src: './pwa-maskable-512x512.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -56,13 +56,13 @@ export default defineConfig(() => {
           ],
           screenshots: [
             {
-              src: './app-icon-512-v2.png',
+              src: './icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               form_factor: 'narrow',
             },
             {
-              src: './app-icon-512-v2.png',
+              src: './icon-512.png',
               sizes: '512x512',
               type: 'image/png',
               form_factor: 'wide',
