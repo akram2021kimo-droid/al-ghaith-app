@@ -1174,3 +1174,238 @@ export default function App() {
               </>
             )}
           </main
+        </div>
+
+        {/* Mobile Fixed Android Material Bottom Navigation Bar */}
+        <nav
+          aria-label="التنقل الرئيسي"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe"
+        >
+          <div className="grid grid-cols-2 h-16 items-center max-w-md mx-auto px-4">
+            <button
+              type="button"
+              onClick={() => selectSheet('home')}
+              className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                activeSheet === 'home'
+                  ? 'text-teal-700 dark:text-teal-400'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Home className="w-5 h-5" />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                الرئيسية
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              className="h-full flex flex-col items-center justify-center gap-0.5 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors"
+            >
+              <Settings className="w-5 h-5" />
+              <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                الإعدادات
+              </span>
+            </button>
+          </div>
+        </nav>
+
+        {/* Manual Shipping Companies Modal */}
+        <ShippingCompanyModal
+          isOpen={showShippingModal}
+          onClose={() => setShowShippingModal(false)}
+          companies={state.shippingCompanies}
+          onAddCompany={addShippingCompany}
+          onUpdateCompany={updateShippingCompany}
+          onDeleteCompany={deleteShippingCompany}
+          onRequestSecureDelete={requestSecureDelete}
+          onNotify={notify}
+        />
+
+        {/* Settings, Backup & PIN Lock Modal */}
+        <SettingsModal
+          isOpen={showSettingsModal}
+          onClose={() => setShowSettingsModal(false)}
+          user={user}
+          isAdmin={isAdmin}
+          subscription={subscription}
+          state={state}
+          shippingCompaniesCount={state.shippingCompanies.length}
+          securityConfig={securityConfig}
+          backupMeta={backupMeta}
+          autoSyncEnabled={autoSyncEnabled}
+          syncingBackup={syncingBackup}
+          onToggleAutoSync={handleToggleAutoSync}
+          onManualBackup={handleManualBackup}
+          onRestoreBackup={handleRestoreBackup}
+          onSecurityUpdated={(cfg) => setSecurityConfig(cfg)}
+          onLockNow={() => setPinUnlocked(false)}
+          onOpenShippingModal={() => setShowShippingModal(true)}
+          onSignOut={handleSignOut}
+          onClearAllData={clearAllData}
+          onRequestSecureDelete={requestSecureDelete}
+          onCheckForUpdate={handleCheckForAppUpdate}
+          checkingUpdate={checkingUpdate}
+          onNotify={notify}
+        />
+
+        {/* Global Security Confirmation Modal for All Deletions */}
+        <SecurityConfirmModal
+          isOpen={deleteModalState.isOpen}
+          onClose={() => setDeleteModalState((prev) => ({ ...prev, isOpen: false }))}
+          title={deleteModalState.title}
+          itemName={deleteModalState.itemName}
+          securityConfig={securityConfig}
+          onConfirm={deleteModalState.onConfirm}
+        />
+
+        {/* Side Menu Drawer (< 50% width) */}
+        <SideMenuDrawer
+          isOpen={showSideMenu}
+          onClose={() => setShowSideMenu(false)}
+          currencyCode={currencyCode}
+          onSelectCurrency={handleSelectCurrency}
+          darkMode={darkMode}
+          onToggleDarkMode={handleToggleDarkMode}
+          onShareApp={handleShareApp}
+          onCheckForUpdate={handleCheckForAppUpdate}
+          checkingUpdate={checkingUpdate}
+        />
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {renderMainBody()}
+
+      {/* Hidden Admin Authentication Gate Modal */}
+      {showAdminGate && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
+          dir="rtl"
+          onClick={() => {
+            pendingAdminOpenRef.current = false;
+            setShowAdminGate(false);
+          }}
+        >
+          <div
+            className="w-full md:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl md:rounded-2xl p-5 space-y-4 shadow-xl border border-slate-200 dark:border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-slate-800 text-teal-400 flex items-center justify-center">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">بوابة التحقق الإداري</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingAdminOpenRef.current = false;
+                  setShowAdminGate(false);
+                }}
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {!user ? (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  هذه المنطقة مخصصة لصاحب التطبيق فقط. سجّل الدخول بحساب المدير المصرح به للتحقق
+                  من الصلاحيات عبر الخادم.
+                </p>
+                <button
+                  type="button"
+                  disabled={authActionBusy}
+                  onClick={() => void handleSignInGoogle()}
+                  className="w-full min-h-[46px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                >
+                  {authActionBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <LogIn className="w-4 h-4" />
+                  )}
+                  <span>تسجيل الدخول بحساب المدير</span>
+                </button>
+              </div>
+            ) : !isAdmin ? (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs leading-relaxed">
+                  الحساب الحالي (
+                  <span className="font-num font-semibold" dir="ltr">
+                    {user.email}
+                  </span>
+                  ) غير مصرح له بالدخول إلى لوحة الإدارة.
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={authActionBusy}
+                    onClick={() => void handleSignInGoogle()}
+                    className="flex-1 min-h-[44px] px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>تبديل لحساب المدير</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pendingAdminOpenRef.current = false;
+                      setShowAdminGate(false);
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl border border-slate-200 text-slate-700 text-xs font-medium"
+                  >
+                    إغلاق
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdminGate(false);
+                  setShowAdminPanel(true);
+                }}
+                className="w-full min-h-[46px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>فتح لوحة الإدارة</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Offline Connectivity Indicator */}
+      <OfflineIndicator />
+
+      {/* Material Snackbar Toast */}
+      {toast && (
+        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[70] w-[calc(100%-2rem)] max-w-md">
+          <div
+            className={`px-4 py-3 rounded-2xl shadow-lg text-white text-xs md:text-sm font-medium flex items-center gap-2.5 ${
+              toast.tone === 'error'
+                ? 'bg-rose-700'
+                : toast.tone === 'info'
+                  ? 'bg-slate-900'
+                  : 'bg-teal-800'
+            }`}
+          >
+            {toast.tone === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : toast.tone === 'info' ? (
+              <Info className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span className="flex-1">{toast.message}</span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
