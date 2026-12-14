@@ -1,4 +1,4 @@
-name: Build Android APK
+Name: Build Android APK
 
 on:
   workflow_dispatch:
@@ -38,6 +38,25 @@ jobs:
             npx cap add android
           fi
           npx cap sync android
+
+      - name: Apply App Name and Android Icon
+        run: |
+          STRINGS_FILE="android/app/src/main/res/values/strings.xml"
+          if [ -f "$STRINGS_FILE" ]; then
+            sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">حسابات سلة<\/string>/' "$STRINGS_FILE"
+            sed -i 's/<string name="title_activity_main">.*<\/string>/<string name="title_activity_main">حسابات سلة<\/string>/' "$STRINGS_FILE"
+          fi
+          ICON_SRC="public/app-icon-512-v2.png"
+          if [ -f "$ICON_SRC" ]; then
+            for dir in android/app/src/main/res/mipmap-*; do
+              if [ -d "$dir" ]; then
+                rm -f "$dir/ic_launcher.webp" "$dir/ic_launcher_round.webp" "$dir/ic_launcher_foreground.webp"
+                cp "$ICON_SRC" "$dir/ic_launcher.png"
+                cp "$ICON_SRC" "$dir/ic_launcher_round.png"
+                cp "$ICON_SRC" "$dir/ic_launcher_foreground.png"
+              fi
+            done
+          fi
 
       - name: Build Debug APK
         run: |
