@@ -1135,9 +1135,133 @@ export const OrdersSheet: React.FC<OrdersSheetProps> = ({
                   <th className="py-2.5 px-4 whitespace-nowrap">إجراء</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
                 {filteredSavedOrders.map((ord) => (
                   <tr
                     key={ord.orderNo}
                     className={`hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors ${
-                      editingOrderNo === ord.orderNo ? 'bg-teal-50/50 dark:bg-teal-9
+                      editingOrderNo === ord.orderNo ? 'bg-teal-50/50 dark:bg-teal-950/30' : ''
+                    }`}
+                  >
+                    <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
+                      <button
+                        type="button"
+                        onClick={() => loadOrderIntoEditor(ord.orderNo)}
+                        className="text-teal-700 dark:text-teal-400 hover:underline font-num"
+                      >
+                        #{ord.orderNo}
+                      </button>
+                    </td>
+                    <td className="py-3 px-4 font-num text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                      {ord.date}
+                    </td>
+                    <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 max-w-[220px] truncate">
+                      {ord.products.join('، ')} ({ord.itemsCount})
+                    </td>
+                    <td className="py-3 px-4 text-xs text-slate-600 dark:text-slate-400 max-w-[180px] truncate">
+                      {ord.suppliers.join('، ') || '-'}
+                    </td>
+                    <td className="py-3 px-4 font-num font-semibold text-slate-900 dark:text-slate-100">
+                      {formatCurrency(ord.totalSales)}
+                    </td>
+                    <td className="py-3 px-4 font-num text-slate-600 dark:text-slate-400">
+                      {formatCurrency(ord.totalCost)}
+                    </td>
+                    <td className="py-3 px-4 text-xs">{renderStatusText(ord.status)}</td>
+                    <td className="py-3 px-4 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onToggleCollected(ord.orderNo, !ord.collected);
+                          onNotify(
+                            !ord.collected
+                              ? `تم تحصيل طلب #${ord.orderNo} في الصندوق`
+                              : `تم إلغاء تحصيل طلب #${ord.orderNo}`,
+                            'info'
+                          );
+                        }}
+                        className={`font-medium whitespace-nowrap ${
+                          ord.collected ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400 hover:text-teal-700 dark:hover:text-teal-400'
+                        }`}
+                      >
+                        {ord.collected ? 'محصّل بالصندوق' : 'تحصيل للصندوق'}
+                      </button>
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => loadOrderIntoEditor(ord.orderNo)}
+                          className="text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap"
+                        >
+                          فتح
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRequestSecureDelete('حذف الطلب', `الطلب رقم #${ord.orderNo}`, () => {
+                              onDeleteOrder(ord.orderNo);
+                              if (editingOrderNo === ord.orderNo) {
+                                resetToNewOrder();
+                              }
+                              onNotify(`تم حذف الطلب #${ord.orderNo}`, 'info');
+                            });
+                          }}
+                          className="text-xs font-medium text-rose-600 dark:text-rose-400 hover:underline whitespace-nowrap"
+                        >
+                          حذف
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <ImagePreviewModal
+        src={previewImg?.src || null}
+        title={previewImg?.title}
+        onClose={() => setPreviewImg(null)}
+      />
+
+      <SallaImportModal
+        isOpen={showSallaModal}
+        onClose={() => setShowSallaModal(false)}
+        existingOrders={orders}
+        suppliers={suppliers}
+        initialMinDate={sallaImportStartDate}
+        onConfirmImport={async (imported: Omit<OrderItem, 'id' | 'createdAt'>[]) => {
+          if (onBatchImportSallaOrders) {
+            return await onBatchImportSallaOrders(imported);
+          }
+          return { addedCount: 0, updatedCount: 0, ignoredCount: 0, totalParsed: 0 };
+        }}
+        onNotify={onNotify}
+      />
+
+      {/* Hidden file input for product images across rows */}
+      <input
+        ref={rowImageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          if (activeRowIdForImage) {
+            void handleRowImageUpload(activeRowIdForImage, e);
+          }
+        }}
+      />
+
+      {/* First-time Gallery Permission Modal */}
+      <PermissionPromptModal
+        isOpen={showGalleryPermission}
+        type="gallery"
+        onAllow={handleAllowGallery}
+        onDeny={() => setShowGalleryPermission(false)}
+      />
+    </div>
+  );
+};
