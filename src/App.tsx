@@ -1387,25 +1387,4 @@ export default function App() {
       {toast && (
         <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[70] w-[calc(100%-2rem)] max-w-md">
           <div
-            className={`px-4 py-3 rounded-2xl shadow-lg text-white text-xs md:text-sm font-medium flex items-center gap-2.5 ${
-              toast.tone === 'error'
-                ? 'bg-rose-700'
-                : toast.tone === 'info'
-                  ? 'bg-slate-900'
-                  : 'bg-teal-800'
-            }`}
-          >
-            {toast.tone === 'error' ? (
-              <AlertCircle className="w-4 h-4 shrink-0" />
-            ) : toast.tone === 'info' ? (
-              <Info className="w-4 h-4 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            )}
-            <span className="flex-1">{toast.message}</span>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
+            className={`px-4 py-3 rounded-2xl shadow-lg text-white text-xs md:text-sm font-medium fl
