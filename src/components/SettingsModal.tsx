@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   X,
@@ -16,6 +16,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
+  Building2,
+  ImagePlus,
+  Check,
 } from 'lucide-react';
 import {
   AppState,
@@ -25,6 +28,12 @@ import {
 } from '../types';
 import { verifyPinHash } from '../utils/subscriptionCrypto';
 import { disableUserPin, saveUserPin } from '../services/securityAndBackupService';
+import {
+  getStoreBranding,
+  resizeLogoImageToDataUrl,
+  saveStoreBranding,
+  StoreBranding,
+} from '../utils/storeBranding';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -101,6 +110,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('backup');
 
+  // Store branding state
+  const [branding, setBranding] = useState<StoreBranding>(() => getStoreBranding());
+  const [storeNameInput, setStoreNameInput] = useState<string>(() => getStoreBranding().storeName);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      const current = getStoreBranding();
+      setBranding(current);
+      setStoreNameInput(current.storeName);
+    }
+  }, [isOpen]);
+
   // PIN form state
   const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
@@ -109,11 +132,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // Confirmations (no window.confirm)
   const [confirmRestore, setConfirmRestore] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
 
   if (!isOpen) return null;
 
   const pinEnabled = Boolean(securityConfig?.pinEnabled);
+  const isStoreNameDirty = storeNameInput.trim() !== branding.storeName;
+
+  const handleSaveStoreName = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    try {
+      const updated = saveStoreBranding({ storeName: storeNameInput });
+      setBranding(updated);
+      setStoreNameInput(updated.storeName);
+      window.dispatchEvent(new Event('storage'));
+      onNotify(
+        updated.storeName
+          ? `تم اعتماد اسم المتجر "${updated.storeName}" بنجاح`
+          : 'تم مسح اسم المتجر',
+        updated.storeName ? 'success' : 'info'
+      );
+    } catch {
+      onNotify('تعذر حفظ اسم المتجر في التخزين المحلي', 'error');
+    }
+  };
+
+  const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      onNotify('يرجى اختيار ملف صورة صالح لشعار المتجر', 'error');
+      return;
+    }
+
+    setUploadingLogo(true);
+    try {
+      const dataUrl = await resizeLogoImageToDataUrl(file);
+      const updated = saveStoreBranding({ storeLogoDataUrl: dataUrl });
+      setBranding(updated);
+      window.dispatchEvent(new Event('storage'));
+      onNotify('تم حفظ شعار المتجر بنجاح وسيظهر في تقارير PDF', 'success');
+    } catch {
+      onNotify('تعذر حفظ شعار المتجر، جرّب صورة أصغر حجماً', 'error');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = () => {
+    try {
+      const updated = saveStoreBranding({ storeLogoDataUrl: '' });
+      setBranding(updated);
+      window.dispatchEvent(new Event('storage'));
+      onNotify('تمت إزالة شعار المتجر', 'info');
+    } catch {
+      onNotify('تعذر تحديث الشعار محلياً', 'error');
+    }
+  };
 
   const handleEnableOrChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -201,7 +277,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">إعدادات الغيث والنسخ الاحتياطي</h3>
+            <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">إعدادات حسابات سلة</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate" dir="ltr">
               {user.email}
             </p>
@@ -251,7 +327,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>الحساب والبيانات</span>
+            <span>الحساب والمتجر</span>
           </button>
         </div>
 
@@ -499,9 +575,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         )}
 
-        {/* Tab 3: Account & General Data */}
+        {/* Tab 3: Account, Store Branding & General Data */}
         {activeTab === 'account' && (
           <div className="space-y-4">
+            {/* Store Name & Logo Management */}
+            <div className="p-3.5 rounded-2xl border border-teal-200 dark:border-teal-800/70 bg-teal-50/50 dark:bg-teal-950/30 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-teal-900 dark:text-teal-200">
+                  <Building2 className="w-4 h-4" />
+                  <span>هوية المتجر (الاسم والشعار في الواجهة وتقارير PDF)</span>
+                </div>
+                {branding.storeLogoDataUrl && (
+                  <div className="relative shrink-0">
+                    <img
+                      src={branding.storeLogoDataUrl}
+                      alt={branding.storeName || 'شعار المتجر'}
+                      className="w-10 h-10 rounded-xl bg-white object-contain p-1 border border-slate-200 dark:border-slate-700"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRemoveLogo}
+                      title="إزالة الشعار"
+                      aria-label="إزالة شعار المتجر"
+                      className="absolute -top-1.5 -left-1.5 w-5 h-5 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <form onSubmit={handleSaveStoreName} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={storeNameInput}
+                  onChange={(e) => setStoreNameInput(e.target.value)}
+                  placeholder="اكتب اسم متجرك..."
+                  aria-label="اسم المتجر"
+                  maxLength={80}
+                  className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className={`h-10 px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1 transition-colors shrink-0 ${
+                    isStoreNameDirty || !branding.storeName
+                      ? 'bg-teal-700 hover:bg-teal-800 text-white'
+                      : 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isStoreNameDirty || !branding.storeName ? 'اعتماد' : 'معتمد'}</span>
+                </button>
+              </form>
+
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => void handleLogoFileChange(e)}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={uploadingLogo}
+                onClick={() => logoInputRef.current?.click()}
+                className="w-full min-h-[40px] px-3 rounded-xl border border-teal-300 dark:border-teal-700 bg-white dark:bg-slate-900 hover:bg-teal-50 dark:hover:bg-slate-800 text-teal-900 dark:text-teal-200 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+              >
+                <ImagePlus className="w-4 h-4 text-teal-700 dark:text-teal-400" />
+                <span>{uploadingLogo ? 'جاري رفع الشعار...' : 'رفع أو تغيير شعار المتجر'}</span>
+              </button>
+            </div>
+
             <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-slate-400">الحساب المسجل:</span>
