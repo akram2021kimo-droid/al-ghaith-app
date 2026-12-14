@@ -48,11 +48,16 @@ jobs:
           fi
           ICON_SRC="public/app-icon-512-v2.png"
           if [ -f "$ICON_SRC" ]; then
-            for dir in android/app/src/main/res/mipmap-*; do
+            for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
               if [ -d "$dir" ]; then
-                rm -f "$dir/ic_launcher.webp" "$dir/ic_launcher_round.webp" "$dir/ic_launcher_foreground.webp"
+                rm -f "$dir/ic_launcher.webp" "$dir/ic_launcher_round.webp"
                 cp "$ICON_SRC" "$dir/ic_launcher.png"
                 cp "$ICON_SRC" "$dir/ic_launcher_round.png"
+              fi
+            done
+            for dir in android/app/src/main/res/mipmap-*; do
+              if [ -d "$dir" ]; then
+                rm -f "$dir/ic_launcher_foreground.webp"
                 cp "$ICON_SRC" "$dir/ic_launcher_foreground.png"
               fi
             done
