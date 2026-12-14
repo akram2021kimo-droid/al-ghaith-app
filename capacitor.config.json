@@ -1,6 +1,6 @@
 {
   "appId": "com.alghaith.accounting",
-  "appName": "الغيث",
+  "appName": "حسابات سلة",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "android": {
