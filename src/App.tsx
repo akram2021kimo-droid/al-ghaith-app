@@ -1173,7 +1173,7 @@ export default function App() {
                 {activeSheet === 'reports' && <ReportsSheet state={state} onNotify={notify} />}
               </>
             )}
-          </main
+          </main>
         </div>
 
         {/* Mobile Fixed Android Material Bottom Navigation Bar */}
@@ -1209,6 +1209,57 @@ export default function App() {
             </button>
           </div>
         </nav>
+
+        {/* Android Material Bottom Sheet for Secondary Sheets */}
+        {showMoreSheet && (
+          <div
+            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end justify-center lg:hidden"
+            onClick={() => setShowMoreSheet(false)}
+          >
+            <div
+              className="w-full bg-white dark:bg-slate-900 rounded-t-3xl p-5 pb-8 space-y-4 shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto" />
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  الأوراق الإضافية ({activeSheetMeta.label})
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowMoreSheet(false)}
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2">
+                {ALL_SHEETS.filter((s) =>
+                  ['modifications', 'returns', 'reports'].includes(s.id)
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeSheet === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => selectSheet(item.id)}
+                      className={`w-full min-h-[52px] px-4 rounded-2xl flex items-center gap-3 text-sm font-semibold border transition-colors ${
+                        isActive
+                          ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800 text-teal-800 dark:text-teal-300'
+                          : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5 text-teal-700 dark:text-teal-400" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Manual Shipping Companies Modal */}
         <ShippingCompanyModal
@@ -1328,7 +1379,7 @@ export default function App() {
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <LogIn className="w-4 h-4" />
-                  )}
+                      )}
                   <span>تسجيل الدخول بحساب المدير</span>
                 </button>
               </div>
@@ -1387,4 +1438,25 @@ export default function App() {
       {toast && (
         <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-[70] w-[calc(100%-2rem)] max-w-md">
           <div
-            className={`px-4 py-3 rounded-2xl shadow-lg text-white text-xs md:text-sm font-medium fl
+            className={`px-4 py-3 rounded-2xl shadow-lg text-white text-xs md:text-sm font-medium flex items-center gap-2.5 ${
+              toast.tone === 'error'
+                ? 'bg-rose-700'
+                : toast.tone === 'info'
+                  ? 'bg-slate-900'
+                  : 'bg-teal-800'
+            }`}
+          >
+            {toast.tone === 'error' ? (
+              <AlertCircle className="w-4 h-4 shrink-0" />
+            ) : toast.tone === 'info' ? (
+              <Info className="w-4 h-4 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            )}
+            <span className="flex-1">{toast.message}</span>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
