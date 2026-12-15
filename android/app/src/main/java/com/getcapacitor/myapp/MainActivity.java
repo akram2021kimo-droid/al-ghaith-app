@@ -20,7 +20,7 @@ public class MainActivity extends BridgeActivity {
         EdgeToEdge.enable(
             this,
             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-            SystemBarStyle.light(Color.TRANSPAREnt, Color.TRANSPAREnt)
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         );
 
         View rootView = findViewById(android.R.id.content);
@@ -32,7 +32,7 @@ public class MainActivity extends BridgeActivity {
                     WindowInsetsCompat.Type.systemBars()
                         | WindowInsetsCompat.Type.displayCutout()
                 );
-                v.setPadding(bars.left, bars.top, bars.right, bars.bars != null ? bars.bottom : 0);
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                 return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(rootView);
