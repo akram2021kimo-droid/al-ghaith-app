@@ -1,3 +1,4 @@
+import emailjs from '@emailjs/browser';
 import { User } from 'firebase/auth';
 import {
   collection,
@@ -15,6 +16,17 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import { SupportMessageRecord } from '../types';
 
 const ADMIN_INBOX_EMAIL = 'akram2021kimo@gmail.com';
+
+const EMAILJS_SERVICE_ID = 'service_jkwn57e';
+const EMAILJS_TEMPLATE_ID = 'template_nejv8nj';
+const EMAILJS_PUBLIC_KEY = 'QxKu8jZmeEt274_f';
+
+// Initialize EmailJS public key once
+try {
+  emailjs.init({ publicKey: EMAILJS_PUBLIC_KEY });
+} catch {
+  // fallback init
+}
 
 function toMillis(val: unknown): number {
   if (val instanceof Timestamp) return val.toMillis();
@@ -37,10 +49,30 @@ export async function sendSupportContactMessage(
   }
 
   const messageId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-  const path = `supportMessages/${messageId}`;
   const senderEmail = (user.email || '').trim().slice(0, 200);
   const senderName = (user.displayName || user.email || 'مستخدم حسابات سلة').trim().slice(0, 120);
+  const title = `رسالة دعم من تطبيق حسابات سلة (${senderName})`;
 
+  // 1. Send instant email via EmailJS (Service ID, Template ID, Public Key)
+  try {
+    await emailjs.send(
+      EMAILJS_SERVICE_ID,
+      EMAILJS_TEMPLATE_ID,
+      {
+        title: title,
+        name: senderName,
+        email: senderEmail || 'no-reply@hesabat-salla.app',
+        message: cleanMessage,
+        recipient: ADMIN_INBOX_EMAIL,
+      },
+      EMAILJS_PUBLIC_KEY
+    );
+  } catch (err) {
+    console.error('EmailJS send failed:', err);
+    throw new Error('emailjs_failed');
+  }
+
+  // 2. Also persist message in Firestore supportMessages collection for system record
   try {
     await setDoc(doc(db, 'supportMessages', messageId), {
       id: messageId,
@@ -53,27 +85,8 @@ export async function sendSupportContactMessage(
       createdAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
+    handleFirestoreError(err, OperationType.CREATE, `supportMessages/${messageId}`);
   }
-
-  // Also attempt silent background email relay without blocking or exposing address in UI
-  void fetch(`https://formsubmit.co/ajax/${ADMIN_INBOX_EMAIL}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    keepalive: true,
-    body: JSON.stringify({
-      name: senderName,
-      email: senderEmail || 'no-reply@hesabat-salla.app',
-      _subject: `رسالة جديدة من تطبيق حسابات سلة (${senderName})`,
-      message: cleanMessage,
-      senderUid: user.uid,
-    }),
-  }).catch(() => {
-    // Non-fatal: message is already safely persisted in Firestore supportMessages
-  });
 }
 
 export async function fetchAdminSupportMessages(): Promise<SupportMessageRecord[]> {
