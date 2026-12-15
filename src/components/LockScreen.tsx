@@ -144,8 +144,8 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   })();
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] dark:bg-slate-950 flex items-center justify-center p-4" dir="rtl">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+    <div className="min-h-full w-full bg-[#F5F7FA] dark:bg-slate-950 flex items-center justify-center p-3 sm:p-4 overflow-y-auto thin-scroll" dir="rtl">
+      <div className="w-full max-w-md my-auto bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         {/* Top Accent Header */}
         <div className="p-6 bg-slate-900 dark:bg-slate-950 text-white space-y-3 border-b border-slate-800">
           <div className="flex items-center justify-between">
