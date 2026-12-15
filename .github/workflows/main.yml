@@ -46,22 +46,13 @@ jobs:
             sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">حسابات سلة<\/string>/' "$STRINGS_FILE"
             sed -i 's/<string name="title_activity_main">.*<\/string>/<string name="title_activity_main">حسابات سلة<\/string>/' "$STRINGS_FILE"
           fi
-          ICON_SRC="public/app-icon-512-v2.png"
-          if [ -f "$ICON_SRC" ]; then
-            for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
-              if [ -d "$dir" ]; then
-                rm -f "$dir/ic_launcher.webp" "$dir/ic_launcher_round.webp"
-                cp "$ICON_SRC" "$dir/ic_launcher.png"
-                cp "$ICON_SRC" "$dir/ic_launcher_round.png"
-              fi
-            done
-            for dir in android/app/src/main/res/mipmap-*; do
-              if [ -d "$dir" ]; then
-                rm -f "$dir/ic_launcher_foreground.webp"
-                cp "$ICON_SRC" "$dir/ic_launcher_foreground.png"
-              fi
-            done
-          fi
+          # Ensure adaptive-icon XML directory never contains raster PNG/WEBP files
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/*.png android/app/src/main/res/mipmap-anydpi-v26/*.webp
+          for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
+            if [ -d "$dir" ]; then
+              rm -f "$dir/ic_launcher.webp" "$dir/ic_launcher_round.webp" "$dir/ic_launcher_foreground.webp"
+            fi
+          done
 
       - name: Build Debug APK
         run: |
