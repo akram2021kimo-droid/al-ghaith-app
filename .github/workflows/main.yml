@@ -30,11 +30,17 @@ jobs:
         run: |
           keytool -genkeypair -v -keystore temp-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mykey -storepass "ChangeMe123!" -keypass "ChangeMe123!" -dname "CN=AlGhaith, OU=App, O=AlGhaith, L=Sanaa, S=Sanaa, C=YE"
           keytool -list -v -keystore temp-release-key.jks -alias mykey -storepass "ChangeMe123!" | grep -E "Alias name:|SHA1:|SHA256:"
+          base64 -w 64 temp-release-key.jks > keystore-base64.txt
           echo "=== BASE64 START ==="
-          base64 -w 0 temp-release-key.jks
-          echo ""
+          cat keystore-base64.txt
           echo "=== BASE64 END ==="
           rm -f temp-release-key.jks
+
+      - name: TEMP Upload Base64 Text
+        uses: actions/upload-artifact@v4
+        with:
+          name: temp-keystore-base64
+          path: keystore-base64.txt
 
       - name: Install dependencies & Build Web
         run: |
