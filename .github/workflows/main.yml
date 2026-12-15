@@ -39,30 +39,74 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Apply App Name and Android Icon
+      - name: Apply App Name
         run: |
           STRINGS_FILE="android/app/src/main/res/values/strings.xml"
           if [ -f "$STRINGS_FILE" ]; then
             sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">حسابات سلة<\/string>/' "$STRINGS_FILE"
             sed -i 's/<string name="title_activity_main">.*<\/string>/<string name="title_activity_main">حسابات سلة<\/string>/' "$STRINGS_FILE"
           fi
-          # Ensure adaptive-icon XML directory never contains raster PNG/WEBP files
-          rm -f android/app/src/main/res/mipmap-anydpi-v26/*.png android/app/src/main/res/mipmap-anydpi-v26/*.webp
-          for dir in android/app/src/main/res/mipmap-mdpi android/app/src/main/res/mipmap-hdpi android/app/src/main/res/mipmap-xhdpi android/app/src/main/res/mipmap-xxhdpi android/app/src/main/res/mipmap-xxxhdpi; do
-            if [ -d "$dir" ]; then
-              rm -f "$dir/ic_launcher.webp" "$dir/ic_launcher_round.webp" "$dir/ic_launcher_foreground.webp"
-            fi
-          done
 
-      - name: Build Debug APK
+      - name: Prepare Release Keystore from GitHub Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/release-key.jks
+            echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
+            echo "APK_SRC=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
+            echo "Signing secrets found: building signed release APK."
+          else
+            echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
+            echo "APK_SRC=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
+            echo "::warning::Signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are not fully configured. Falling back to debug APK."
+          fi
+
+      - name: Build Android APK (Signed Release or Debug Fallback)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
+            ./gradlew assembleRelease
+          else
+            ./gradlew assembleDebug
+          fi
+
+      - name: Print Keystore SHA-1 Fingerprint for Firebase Console
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "=========================================="
+          echo "Android Signing Certificate Fingerprints"
+          echo "=========================================="
+          if [ "$HAS_RELEASE_KEYSTORE" = "true" ] && [ -f "android/app/release-key.jks" ]; then
+            keytool -list -v \
+              -keystore android/app/release-key.jks \
+              -alias "$KEY_ALIAS" \
+              -storepass "$KEYSTORE_PASSWORD" \
+              -keypass "$KEY_PASSWORD" | grep -E "Alias name:|SHA1:|SHA256:" || true
+          elif [ -f "$HOME/.android/debug.keystore" ]; then
+            echo "::warning::Using temporary debug keystore (SHA-1 will change next build unless GitHub Secrets are configured)."
+            keytool -list -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -alias androiddebugkey \
+              -storepass android \
+              -keypass android | grep -E "Alias name:|SHA1:|SHA256:" || true
+          else
+            echo "No keystore found to inspect."
+          fi
 
       - name: Bundle APK into Web Dist & Rebuild
         run: |
-          APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
           if [ -f "$APK_SRC" ]; then
             mkdir -p public dist
             cp "$APK_SRC" public/app-debug.apk
@@ -79,4 +123,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Al-Ghaith-App-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.APK_SRC }}
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f android/app/release-key.jks

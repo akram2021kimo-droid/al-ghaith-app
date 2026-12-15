@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { UserSubscription } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
+import { isStandaloneCapacitorNative } from '../config/appVersion';
 
 interface LockScreenProps {
   user: User | null;
@@ -56,8 +57,12 @@ export const LockScreen: React.FC<LockScreenProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Optional Email/Password Auth Tab
-  const [authTab, setAuthTab] = useState<'google' | 'email'>('google');
+  const isNativeApk = isStandaloneCapacitorNative();
+
+  // Optional Email/Password Auth Tab (default to email inside Standalone APK where browser popups fail)
+  const [authTab, setAuthTab] = useState<'google' | 'email'>(() =>
+    isNativeApk ? 'email' : 'google'
+  );
   const [emailMode, setEmailMode] = useState<'login' | 'register'>('login');
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
@@ -220,19 +225,35 @@ export const LockScreen: React.FC<LockScreenProps> = ({
               </div>
 
               {authTab === 'google' ? (
-                <button
-                  type="button"
-                  disabled={isLoading}
-                  onClick={() => void onSignInGoogle()}
-                  className="w-full min-h-[48px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  {isLoading ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <LogIn className="w-4 h-4" />
+                <div className="space-y-3">
+                  {isNativeApk && (
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-900 dark:text-amber-200 text-xs leading-relaxed space-y-2">
+                      <p>
+                        تسجيل الدخول بنافذة Google المنبثقة يتعذر داخل تطبيق APK المستقل (يفتح متصفحاً خارجياً ويظهر خطأ الجلسة). يُنصح بتسجيل الدخول عبر <strong>البريد الإلكتروني</strong> مباشرة داخل التطبيق.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAuthTab('email')}
+                        className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors"
+                      >
+                        الانتقال لتسجيل الدخول بالبريد الإلكتروني
+                      </button>
+                    </div>
                   )}
-                  <span>تسجيل الدخول بحساب Google</span>
-                </button>
+                  <button
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => void onSignInGoogle()}
+                    className="w-full min-h-[48px] px-4 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+                  >
+                    {isLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <LogIn className="w-4 h-4" />
+                    )}
+                    <span>تسجيل الدخول بحساب Google</span>
+                  </button>
+                </div>
               ) : (
                 <form onSubmit={handleEmailAuthSubmit} className="space-y-3">
                   <div className="flex gap-2 text-xs">

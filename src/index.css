@@ -50,7 +50,11 @@
   background: #475569;
 }
 
-/* Safe area padding for Android bottom navigation */
+/* Safe area padding for Android/iOS top & bottom bars */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

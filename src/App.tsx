@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { registerPlugin } from '@capacitor/core';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -56,6 +57,12 @@ import {
   compareVersions,
   isStandaloneCapacitorNative,
 } from './config/appVersion';
+
+interface AppSharePluginInterface {
+  shareApk: () => Promise<{ shared: boolean; fileName?: string }>;
+}
+
+const AppShareNative = registerPlugin<AppSharePluginInterface>('AppShare');
 import {
   fetchUserBackupMeta,
   fetchUserSecurity,
@@ -274,20 +281,57 @@ export default function App() {
   }, []);
 
   const handleShareApp = useCallback(async () => {
-    const shareUrl = window.location.origin;
-    const shareData = {
-      title: 'حسابات سلة',
-      text: 'تطبيق حسابات سلة لإدارة حسابات المتجر الإلكتروني والطلبات والموردين والصندوق والتقارير',
-      url: shareUrl,
-    };
-    if (navigator.share) {
+    if (isStandaloneCapacitorNative()) {
+      notify('جاري تجهيز ملف التطبيق (APK) للمشاركة...', 'info', 2500);
       try {
-        await navigator.share(shareData);
+        await AppShareNative.shareApk();
+        return;
+      } catch {
+        notify(
+          'تعذر تجهيز ملف APK للمشاركة، يرجى المحاولة مجدداً',
+          'error',
+          4000
+        );
+        return;
+      }
+    }
+
+    const shareUrl = window.location.origin;
+    const shareText =
+      'تطبيق حسابات سلة لإدارة حسابات المتجر الإلكتروني والطلبات والموردين والصندوق والتقارير';
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        if (typeof navigator.canShare === 'function') {
+          const apkResp = await fetch('./app-debug.apk', { cache: 'no-store' }).catch(() => null);
+          if (apkResp && apkResp.ok) {
+            const blob = await apkResp.blob();
+            if (blob.size > 100000) {
+              const apkFile = new File([blob], 'Hisabat-Salla.apk', {
+                type: 'application/vnd.android.package-archive',
+              });
+              if (navigator.canShare({ files: [apkFile] })) {
+                await navigator.share({
+                  title: 'تطبيق حسابات سلة',
+                  text: shareText,
+                  files: [apkFile],
+                });
+                return;
+              }
+            }
+          }
+        }
+        await navigator.share({
+          title: 'حسابات سلة',
+          text: shareText,
+          url: shareUrl,
+        });
         return;
       } catch (err) {
         if ((err as Error)?.name === 'AbortError') return;
       }
     }
+
     try {
       await navigator.clipboard.writeText(shareUrl);
       notify('تم نسخ رابط التطبيق للمشاركة بنجاح', 'success');
@@ -569,6 +613,14 @@ export default function App() {
   };
 
   const handleSignInGoogle = useCallback(async () => {
+    if (isStandaloneCapacitorNative()) {
+      notify(
+        'نافذة تسجيل دخول Google غير مدعومة داخل نسخة APK بدون ربط SHA-1 في Firebase؛ يرجى الدخول عبر «البريد الإلكتروني»',
+        'info',
+        5500
+      );
+      return;
+    }
     setAuthActionBusy(true);
     try {
       await signInWithPopup(auth, googleProvider);
@@ -1125,8 +1177,8 @@ export default function App() {
     return (
       <div className="min-h-screen bg-[#F5F7FA] dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
         {/* Compact Android Top App Bar */}
-        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 lg:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="sticky top-0 z-30 min-h-14 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 min-w-0">
             {activeSheet === 'home' && (
               <button
                 type="button"
@@ -1140,24 +1192,24 @@ export default function App() {
             )}
             <div
               onClick={handleHeaderSecretTap}
-              className="flex items-center gap-2 min-w-0 select-none cursor-default"
+              className="flex items-center gap-1.5 sm:gap-2 min-w-0 select-none cursor-default"
             >
               <img
                 src="./assets/aistudio/1797279441877_42a7c9d0.jpg"
                 alt="شعار تطبيق حسابات سلة"
                 className="w-8 h-8 rounded-xl object-contain bg-white border border-slate-200 dark:border-slate-700 p-0.5 shadow-xs shrink-0"
               />
-              <span className="text-base md:text-lg font-bold font-display text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+              <span className="text-sm sm:text-base md:text-lg font-bold font-display text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
                 {storeBranding.storeName.trim() || 'حسابات سلة'}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowShippingModal(true)}
-              className="min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="min-h-[38px] min-w-[38px] px-2 sm:px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Truck className="w-4 h-4 text-teal-700 dark:text-teal-400" />
               <span className="hidden sm:inline">شركات الشحن</span>
@@ -1166,7 +1218,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => selectSheet('cashbox')}
-              className="h-9 px-3 rounded-xl bg-teal-50 dark:bg-teal-950/70 hover:bg-teal-100 dark:hover:bg-teal-900/70 text-teal-800 dark:text-teal-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="h-9 px-2.5 sm:px-3 rounded-xl bg-teal-50 dark:bg-teal-950/70 hover:bg-teal-100 dark:hover:bg-teal-900/70 text-teal-800 dark:text-teal-300 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Wallet className="w-3.5 h-3.5" />
               <span>الصندوق:</span>
@@ -1181,7 +1233,7 @@ export default function App() {
               type="button"
               onClick={() => setShowSettingsModal(true)}
               title="الإعدادات"
-              className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              className="min-h-[38px] min-w-[38px] px-2 sm:px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
             >
               <Settings className="w-4 h-4" />
               <span className="hidden sm:inline">الإعدادات</span>

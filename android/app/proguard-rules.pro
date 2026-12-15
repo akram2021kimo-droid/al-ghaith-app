@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+-keep class com.getcapacitor.myapp.** { *; }
+-keepclassmembers class com.getcapacitor.myapp.** {
+    @com.getcapacitor.PluginMethod <methods>;
+}
