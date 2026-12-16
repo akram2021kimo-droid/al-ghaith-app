@@ -75,8 +75,27 @@ jobs:
         run: |
           GRADLE_FILE="android/app/build.gradle"
           if [ -f "$GRADLE_FILE" ]; then
-            sed -i '/buildTypes {/i \    signingConfigs {\n        release {\n            storeFile file("release-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD") ?: ""\n            keyAlias System.getenv("KEY_ALIAS") ?: ""\n            keyPassword System.getenv("KEY_PASSWORD") ?: ""\n        }\n    }\n' "$GRADLE_FILE"
-            sed -i '/release {/a \            signingConfig signingConfigs.release' "$GRADLE_FILE"
+            awk '
+              /buildTypes \{/ && !added_cfg {
+                print "    signingConfigs {"
+                print "        release {"
+                print "            storeFile file(\x27release-key.jks\x27)"
+                print "            storePassword System.getenv(\x27KEYSTORE_PASSWORD\x27) ?: \x27\x27"
+                print "            keyAlias System.getenv(\x27KEY_ALIAS\x27) ?: \x27\x27"
+                print "            keyPassword System.getenv(\x27KEY_PASSWORD\x27) ?: \x27\x27"
+                print "        }"
+                print "    }"
+                added_cfg = 1
+              }
+              /buildTypes \{/ { in_bt = 1 }
+              in_bt && /release \{/ && !added_rel {
+                print
+                print "            signingConfig signingConfigs.release"
+                added_rel = 1
+                next
+              }
+              { print }
+            ' "$GRADLE_FILE" > "${GRADLE_FILE}.tmp" && mv "${GRADLE_FILE}.tmp" "$GRADLE_FILE"
           fi
 
       - name: Build Android APK (Signed Release or Debug Fallback)
