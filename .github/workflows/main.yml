@@ -55,6 +55,7 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            mkdir -p android/app
             printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > android/app/release-key.jks
             echo "HAS_RELEASE_KEYSTORE=true" >> "$GITHUB_ENV"
             echo "APK_SRC=android/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
@@ -62,7 +63,20 @@ jobs:
           else
             echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
             echo "APK_SRC=android/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
-            echo "::warning::Signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) are not fully configured. Falling back to debug APK."
+            echo "::warning::Signing secrets are not fully configured. Falling back to debug APK."
+          fi
+
+      - name: Configure Gradle Release Signing
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          GRADLE_FILE="android/app/build.gradle"
+          if [ -f "$GRADLE_FILE" ]; then
+            sed -i '/buildTypes {/i \    signingConfigs {\n        release {\n            storeFile file("release-key.jks")\n            storePassword System.getenv("KEYSTORE_PASSWORD") ?: ""\n            keyAlias System.getenv("KEY_ALIAS") ?: ""\n            keyPassword System.getenv("KEY_PASSWORD") ?: ""\n        }\n    }\n' "$GRADLE_FILE"
+            sed -i '/release {/a \            signingConfig signingConfigs.release' "$GRADLE_FILE"
           fi
 
       - name: Build Android APK (Signed Release or Debug Fallback)
@@ -74,9 +88,9 @@ jobs:
           cd android
           chmod +x gradlew
           if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
-            ./gradlew assembleRelease
+            ./gradlew assembleRelease --no-daemon
           else
-            ./gradlew assembleDebug
+            ./gradlew assembleDebug --no-daemon
           fi
 
       - name: Print Keystore SHA-1 Fingerprint for Firebase Console
@@ -95,7 +109,7 @@ jobs:
               -storepass "$KEYSTORE_PASSWORD" \
               -keypass "$KEY_PASSWORD" | grep -E "Alias name:|SHA1:|SHA256:" || true
           elif [ -f "$HOME/.android/debug.keystore" ]; then
-            echo "::warning::Using temporary debug keystore (SHA-1 will change next build unless GitHub Secrets are configured)."
+            echo "::warning::Using temporary debug keystore."
             keytool -list -v \
               -keystore "$HOME/.android/debug.keystore" \
               -alias androiddebugkey \
@@ -111,9 +125,6 @@ jobs:
             mkdir -p public dist
             cp "$APK_SRC" public/app-debug.apk
             cp "$APK_SRC" dist/app-debug.apk
-            npm run build
-            cp "$APK_SRC" dist/app-debug.apk
-            npx cap copy android
           else
             echo "APK file not found at $APK_SRC"
             exit 1
