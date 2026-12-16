@@ -39,12 +39,24 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Apply App Name
+      - name: Apply App Name & Version
         run: |
           STRINGS_FILE="android/app/src/main/res/values/strings.xml"
           if [ -f "$STRINGS_FILE" ]; then
             sed -i 's/<string name="app_name">.*<\/string>/<string name="app_name">حسابات سلة<\/string>/' "$STRINGS_FILE"
             sed -i 's/<string name="title_activity_main">.*<\/string>/<string name="title_activity_main">حسابات سلة<\/string>/' "$STRINGS_FILE"
+          fi
+
+          APP_VER=$(grep -E "export const APP_VERSION" src/config/appVersion.ts | sed -E "s/.*'([^']+)'.*/\1/" || echo "1.0.0")
+          if [ -z "$APP_VER" ]; then
+            APP_VER="1.0.0"
+          fi
+          echo "APP_VER=$APP_VER" >> "$GITHUB_ENV"
+
+          GRADLE_FILE="android/app/build.gradle"
+          if [ -f "$GRADLE_FILE" ]; then
+            sed -i -E "s/versionCode [0-9]+/versionCode ${{ github.run_number }}/" "$GRADLE_FILE"
+            sed -i -E "s/versionName \"[^\"]+\"/versionName \"$APP_VER\"/" "$GRADLE_FILE"
           fi
 
       - name: Prepare Release Keystore from GitHub Secrets
@@ -66,15 +78,11 @@ jobs:
             echo "::warning::Signing secrets are not fully configured. Falling back to debug APK."
           fi
 
-      - name: Configure Gradle Release Signing
+      - name: Configure Gradle Release Signing (Only if missing)
         if: env.HAS_RELEASE_KEYSTORE == 'true'
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           GRADLE_FILE="android/app/build.gradle"
-          if [ -f "$GRADLE_FILE" ]; then
+          if [ -f "$GRADLE_FILE" ] && ! grep -q "signingConfigs" "$GRADLE_FILE"; then
             awk '
               /buildTypes \{/ && !added_cfg {
                 print "    signingConfigs {"
@@ -128,7 +136,7 @@ jobs:
               -storepass "$KEYSTORE_PASSWORD" \
               -keypass "$KEY_PASSWORD" | grep -E "Alias name:|SHA1:|SHA256:" || true
           elif [ -f "$HOME/.android/debug.keystore" ]; then
-            echo "::warning::Using temporary debug keystore."
+            echo "::warning::Using temporary debug keystore (SHA-1 will change next build unless GitHub Secrets are configured)."
             keytool -list -v \
               -keystore "$HOME/.android/debug.keystore" \
               -alias androiddebugkey \
@@ -138,7 +146,7 @@ jobs:
             echo "No keystore found to inspect."
           fi
 
-      - name: Bundle APK into Web Dist & Rebuild
+      - name: Bundle APK into Web Dist
         run: |
           if [ -f "$APK_SRC" ]; then
             mkdir -p public dist
@@ -148,6 +156,19 @@ jobs:
             echo "APK file not found at $APK_SRC"
             exit 1
           fi
+
+      - name: Publish Signed APK to GitHub Releases
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="v${APP_VER}-b${{ github.run_number }}"
+          cp "$APK_SRC" app-release.apk
+          gh release create "$TAG_NAME" app-release.apk \
+            --title "حسابات سلة v${APP_VER} (Build ${{ github.run_number }})" \
+            --notes "إصدار أندرويد موقّع وجاهز للتحديث المباشر من داخل التطبيق دون فقدان البيانات المحلية." \
+            --latest
+          rm -f app-release.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

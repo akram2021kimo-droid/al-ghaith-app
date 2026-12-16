@@ -393,10 +393,11 @@ service cloud.firestore {
 
     function isValidAppUpdateConfig(data) {
       return data.keys().hasAll(['updatesEnabled', 'updatedByUid', 'updatedAt']) &&
-        data.keys().hasOnly(['updatesEnabled', 'latestVersion', 'releaseNotes', 'updatedByUid', 'updatedAt']) &&
+        data.keys().hasOnly(['updatesEnabled', 'latestVersion', 'releaseNotes', 'apkDownloadUrl', 'updatedByUid', 'updatedAt']) &&
         data.updatesEnabled is bool &&
         (!('latestVersion' in data) || (data.latestVersion is string && data.latestVersion.size() <= 32)) &&
         (!('releaseNotes' in data) || (data.releaseNotes is string && data.releaseNotes.size() <= 400)) &&
+        (!('apkDownloadUrl' in data) || (data.apkDownloadUrl is string && data.apkDownloadUrl.size() <= 500 && (data.apkDownloadUrl == '' || data.apkDownloadUrl.matches('^https://.*')))) &&
         data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
         data.updatedAt is timestamp;
     }
@@ -689,7 +690,7 @@ service cloud.firestore {
       allow update: if isAdmin() && isValidId(configId) && configId == 'updateControl' &&
         isValidAppUpdateConfig(incoming()) && incoming().updatedByUid == request.auth.uid &&
         incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['updatesEnabled', 'latestVersion', 'releaseNotes', 'updatedByUid', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['updatesEnabled', 'latestVersion', 'releaseNotes', 'apkDownloadUrl', 'updatedByUid', 'updatedAt']);
       allow delete: if false;
     }
 

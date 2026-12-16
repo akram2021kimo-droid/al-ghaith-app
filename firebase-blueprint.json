@@ -282,6 +282,7 @@
         "updatesEnabled": { "type": "boolean" },
         "latestVersion": { "type": "string", "maxLength": 32 },
         "releaseNotes": { "type": "string", "maxLength": 400 },
+        "apkDownloadUrl": { "type": "string", "maxLength": 500 },
         "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

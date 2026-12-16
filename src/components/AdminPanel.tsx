@@ -28,7 +28,7 @@ import {
   setCodeAndSubscriptionStatus,
   unbindSubscriberDevice,
 } from '../services/subscriptionService';
-import { APP_VERSION } from '../config/appVersion';
+import { APP_VERSION, DEFAULT_APK_UPDATE_URL } from '../config/appVersion';
 import {
   createAdminPinRecoveryToken,
   fetchAdminPinRecoveries,
@@ -101,6 +101,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
   const [updatesEnabled, setUpdatesEnabled] = useState(false);
   const [latestUpdateVersion, setLatestUpdateVersion] = useState('');
   const [updateReleaseNotes, setUpdateReleaseNotes] = useState('');
+  const [apkDownloadUrl, setApkDownloadUrl] = useState('');
   const [togglingUpdates, setTogglingUpdates] = useState(false);
   const [showSallaTestModal, setShowSallaTestModal] = useState(false);
   const [supportMessages, setSupportMessages] = useState<SupportMessageRecord[]>([]);
@@ -116,6 +117,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
           updatesEnabled: false,
           latestVersion: '',
           releaseNotes: '',
+          apkDownloadUrl: '',
           updatedAtMs: 0,
         })),
         fetchAdminSupportMessages().catch(() => [] as SupportMessageRecord[]),
@@ -125,6 +127,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
       setUpdatesEnabled(remoteUpdateCtrl.updatesEnabled);
       setLatestUpdateVersion(remoteUpdateCtrl.latestVersion);
       setUpdateReleaseNotes(remoteUpdateCtrl.releaseNotes);
+      setApkDownloadUrl(remoteUpdateCtrl.apkDownloadUrl);
       setSupportMessages(inboxMessages);
     } catch {
       onNotify('تعذر تحميل قائمة الأكواد والمشتركين', 'error');
@@ -156,18 +159,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
         updatesEnabled: nextValue,
         latestVersion: latestUpdateVersion,
         releaseNotes: updateReleaseNotes,
+        apkDownloadUrl,
       });
       setUpdatesEnabled(saved.updatesEnabled);
       setLatestUpdateVersion(saved.latestVersion);
       setUpdateReleaseNotes(saved.releaseNotes);
+      setApkDownloadUrl(saved.apkDownloadUrl);
       onNotify(
         saved.updatesEnabled
           ? 'تم تفعيل التحديث للمستخدمين بنجاح'
           : 'تم إيقاف التحديث للمستخدمين',
         saved.updatesEnabled ? 'success' : 'info'
       );
-    } catch {
-      onNotify('تعذر حفظ حالة التحديث، تأكد من الاتصال بالإنترنت', 'error');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      onNotify(
+        msg.includes('https://') ? msg : 'تعذر حفظ حالة التحديث، تأكد من الاتصال بالإنترنت',
+        'error'
+      );
     } finally {
       setTogglingUpdates(false);
     }
@@ -181,12 +190,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
         updatesEnabled,
         latestVersion: latestUpdateVersion,
         releaseNotes: updateReleaseNotes,
+        apkDownloadUrl,
       });
       setLatestUpdateVersion(saved.latestVersion);
       setUpdateReleaseNotes(saved.releaseNotes);
-      onNotify('تم حفظ رقم الإصدار وملاحظات التحديث بنجاح', 'success');
-    } catch {
-      onNotify('تعذر حفظ بيانات التحديث، تأكد من الاتصال بالإنترنت', 'error');
+      setApkDownloadUrl(saved.apkDownloadUrl);
+      onNotify('تم حفظ بيانات التحديث والرابط بنجاح', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      onNotify(
+        msg.includes('https://') ? msg : 'تعذر حفظ بيانات التحديث، تأكد من الاتصال بالإنترنت',
+        'error'
+      );
     } finally {
       setTogglingUpdates(false);
     }
@@ -483,8 +498,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onClose, onNotify }) => 
                 disabled={loading || togglingUpdates}
                 className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-teal-700 hover:bg-slate-800 dark:hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-semibold transition-colors"
               >
-                حفظ رقم الإصدار
+                حفظ بيانات التحديث
               </button>
+            </div>
+            <div className="md:col-span-12">
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                رابط تحميل التحديث المباشر APK (اختياري — يُستخدم رابط GitHub Releases تلقائياً إذا تُرك فارغاً)
+              </label>
+              <input
+                type="url"
+                dir="ltr"
+                maxLength={500}
+                value={apkDownloadUrl}
+                onChange={(e) => setApkDownloadUrl(e.target.value)}
+                placeholder={DEFAULT_APK_UPDATE_URL}
+                className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 text-xs font-num focus:bg-white dark:focus:bg-slate-900 focus:border-teal-600 focus:outline-none"
+              />
             </div>
           </form>
         </section>

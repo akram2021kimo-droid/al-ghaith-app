@@ -604,6 +604,7 @@ export interface AppUpdateControlInfo {
   updatesEnabled: boolean;
   latestVersion: string;
   releaseNotes: string;
+  apkDownloadUrl: string;
   updatedAtMs: number;
 }
 
@@ -615,6 +616,7 @@ export async function fetchAppUpdateControl(): Promise<AppUpdateControlInfo> {
       updatesEnabled: false,
       latestVersion: '',
       releaseNotes: '',
+      apkDownloadUrl: '',
       updatedAtMs: 0,
     };
   }
@@ -623,6 +625,7 @@ export async function fetchAppUpdateControl(): Promise<AppUpdateControlInfo> {
     updatesEnabled: Boolean(data.updatesEnabled),
     latestVersion: typeof data.latestVersion === 'string' ? data.latestVersion.trim() : '',
     releaseNotes: typeof data.releaseNotes === 'string' ? data.releaseNotes.trim() : '',
+    apkDownloadUrl: typeof data.apkDownloadUrl === 'string' ? data.apkDownloadUrl.trim() : '',
     updatedAtMs: toMillis(data.updatedAt) || 0,
   };
 }
@@ -631,6 +634,7 @@ export async function saveAppUpdateControl(input: {
   updatesEnabled: boolean;
   latestVersion?: string;
   releaseNotes?: string;
+  apkDownloadUrl?: string;
 }): Promise<AppUpdateControlInfo> {
   const currentUser = auth.currentUser;
   if (!currentUser) {
@@ -638,14 +642,19 @@ export async function saveAppUpdateControl(input: {
   }
   const cleanVersion = (input.latestVersion || '').trim().slice(0, 32);
   const cleanNotes = (input.releaseNotes || '').trim().slice(0, 400);
+  const rawApkUrl = (input.apkDownloadUrl || '').trim().slice(0, 500);
+  if (rawApkUrl && !rawApkUrl.startsWith('https://')) {
+    throw new Error('يجب أن يبدأ رابط ملف التحديث بـ https://');
+  }
   const enabled = Boolean(input.updatesEnabled);
 
   const ref = doc(db, UPDATE_CONTROL_COLLECTION, UPDATE_CONTROL_DOC_ID);
   try {
     await setDoc(ref, {
       updatesEnabled: enabled,
-      ...(cleanVersion ? { latestVersion: cleanVersion } : { latestVersion: '' }),
-      ...(cleanNotes ? { releaseNotes: cleanNotes } : { releaseNotes: '' }),
+      latestVersion: cleanVersion,
+      releaseNotes: cleanNotes,
+      apkDownloadUrl: rawApkUrl,
       updatedByUid: currentUser.uid,
       updatedAt: serverTimestamp(),
     });
@@ -660,6 +669,7 @@ export async function saveAppUpdateControl(input: {
     updatesEnabled: enabled,
     latestVersion: cleanVersion,
     releaseNotes: cleanNotes,
+    apkDownloadUrl: rawApkUrl,
     updatedAtMs: Date.now(),
   };
 }
@@ -674,12 +684,14 @@ export async function setAppUpdatesEnabled(enabled: boolean): Promise<boolean> {
     updatesEnabled: false,
     latestVersion: '',
     releaseNotes: '',
+    apkDownloadUrl: '',
     updatedAtMs: 0,
   }));
   const saved = await saveAppUpdateControl({
     updatesEnabled: enabled,
     latestVersion: current.latestVersion,
     releaseNotes: current.releaseNotes,
+    apkDownloadUrl: current.apkDownloadUrl,
   });
   return saved.updatesEnabled;
 }

@@ -55,11 +55,24 @@ import {
 import {
   APP_VERSION,
   compareVersions,
+  DEFAULT_APK_UPDATE_URL,
   isStandaloneCapacitorNative,
 } from './config/appVersion';
 
 interface AppSharePluginInterface {
   shareApk: () => Promise<{ shared: boolean; fileName?: string }>;
+  downloadAndInstallApk: (options: {
+    url: string;
+  }) => Promise<{ status?: string; fileReady?: boolean }>;
+  installDownloadedApk: () => Promise<{ status?: string; fileReady?: boolean }>;
+  addListener?: (
+    eventName: 'apkDownloadProgress',
+    listenerFunc: (data: {
+      progress?: number;
+      downloadedBytes?: number;
+      totalBytes?: number;
+    }) => void
+  ) => Promise<{ remove: () => Promise<void> }>;
 }
 
 const AppShareNative = registerPlugin<AppSharePluginInterface>('AppShare');
@@ -196,6 +209,10 @@ export default function App() {
   const [apkUpdateModal, setApkUpdateModal] = useState<{
     version: string;
     notes: string;
+    apkUrl: string;
+    phase: 'downloading' | 'permission_required' | 'ready' | 'error';
+    progress: number;
+    errorMessage?: string;
   } | null>(null);
   const [showShippingModal, setShowShippingModal] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
@@ -340,6 +357,83 @@ export default function App() {
     }
   }, [notify]);
 
+  const runNativeApkDownloadAndInstall = useCallback(
+    async (apkUrl: string, versionLabel: string, notes: string) => {
+      setApkUpdateModal({
+        version: versionLabel,
+        notes,
+        apkUrl,
+        phase: 'downloading',
+        progress: 0,
+      });
+
+      let listenerHandle: { remove: () => Promise<void> } | null = null;
+      try {
+        if (typeof AppShareNative.addListener === 'function') {
+          listenerHandle = await AppShareNative.addListener('apkDownloadProgress', (data) => {
+            const pct = typeof data?.progress === 'number' ? data.progress : -1;
+            setApkUpdateModal((prev) =>
+              prev && prev.phase === 'downloading'
+                ? { ...prev, progress: pct >= 0 ? Math.min(100, pct) : prev.progress }
+                : prev
+            );
+          });
+        }
+
+        const result = await AppShareNative.downloadAndInstallApk({ url: apkUrl });
+        if (result?.status === 'permission_required') {
+          setApkUpdateModal((prev) =>
+            prev ? { ...prev, phase: 'permission_required', progress: 100 } : prev
+          );
+        } else {
+          setApkUpdateModal((prev) =>
+            prev ? { ...prev, phase: 'ready', progress: 100 } : prev
+          );
+        }
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : '';
+        const friendlyError = rawMsg.includes('HTTP 404')
+          ? 'لم يُعثر على ملف التحديث المنشور بعد؛ يرجى التأكد من نشر نسخة APK في GitHub Releases أو ضبط رابط التحديث في لوحة الإدارة.'
+          : 'تعذر تنزيل ملف التحديث حالياً، يرجى التحقق من الاتصال بالإنترنت والمحاولة مرة أخرى.';
+        setApkUpdateModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                phase: 'error',
+                errorMessage: friendlyError,
+              }
+            : prev
+        );
+      } finally {
+        if (listenerHandle) {
+          void listenerHandle.remove().catch(() => {});
+        }
+      }
+    },
+    []
+  );
+
+  const handleInstallReadyApk = useCallback(async () => {
+    try {
+      const result = await AppShareNative.installDownloadedApk();
+      if (result?.status === 'permission_required') {
+        notify('يرجى تفعيل خيار «السماح من هذا المصدر» ثم الضغط على إكمال التثبيت', 'info', 4500);
+        return;
+      }
+      setApkUpdateModal((prev) =>
+        prev ? { ...prev, phase: 'ready', progress: 100 } : prev
+      );
+    } catch {
+      if (apkUpdateModal?.apkUrl) {
+        void runNativeApkDownloadAndInstall(
+          apkUpdateModal.apkUrl,
+          apkUpdateModal.version,
+          apkUpdateModal.notes
+        );
+      }
+    }
+  }, [apkUpdateModal, notify, runNativeApkDownloadAndInstall]);
+
   const handleCheckForAppUpdate = useCallback(async () => {
     if (checkingUpdate) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -364,25 +458,35 @@ export default function App() {
       return;
     }
 
+    if (!updateInfo.updatesEnabled) {
+      setCheckingUpdate(false);
+      notify(
+        `التحديث غير مفعّل من الإدارة حالياً، أنت على الإصدار (${APP_VERSION})`,
+        'info'
+      );
+      return;
+    }
+
     const remoteVersion = updateInfo.latestVersion.trim();
     const isSameOrOlderVersion =
       Boolean(remoteVersion) && compareVersions(remoteVersion, APP_VERSION) <= 0;
 
-    if (!updateInfo.updatesEnabled || isSameOrOlderVersion) {
+    if (isSameOrOlderVersion) {
       setCheckingUpdate(false);
       notify(`لا توجد تحديثات متاحة حالياً، أنت على أحدث إصدار (${APP_VERSION})`, 'info');
       return;
     }
 
-    // Standalone Capacitor APK runs from local bundled dist/ files:
-    // Never open external browser URLs or reload pointlessly; show safe in-app APK notice instead.
+    // Standalone Capacitor APK: download & launch Android's package installer directly inside the app
     if (isStandaloneCapacitorNative()) {
       setCheckingUpdate(false);
       setShowSideMenu(false);
-      setApkUpdateModal({
-        version: remoteVersion || 'إصدار جديد',
-        notes: updateInfo.releaseNotes,
-      });
+      const targetApkUrl = updateInfo.apkDownloadUrl.trim() || DEFAULT_APK_UPDATE_URL;
+      void runNativeApkDownloadAndInstall(
+        targetApkUrl,
+        remoteVersion || 'إصدار جديد',
+        updateInfo.releaseNotes
+      );
       return;
     }
 
@@ -1526,12 +1630,16 @@ export default function App() {
           onToggleField={handleToggleOrderField}
         />
 
-        {/* Standalone APK Update Notice Modal (no external browser redirects) */}
+        {/* Standalone APK Self-Update Modal (downloads & installs directly inside app) */}
         {apkUpdateModal && (
           <div
             className="fixed inset-0 z-[65] bg-black/50 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4"
             dir="rtl"
-            onClick={() => setApkUpdateModal(null)}
+            onClick={() => {
+              if (apkUpdateModal.phase !== 'downloading') {
+                setApkUpdateModal(null);
+              }
+            }}
           >
             <div
               className="w-full md:max-w-md bg-white dark:bg-slate-900 rounded-t-3xl md:rounded-2xl p-5 space-y-4 shadow-xl border border-slate-200 dark:border-slate-800"
@@ -1540,16 +1648,24 @@ export default function App() {
               <div className="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto md:hidden" />
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                  يتوفر تحديث جديد لتطبيق حسابات سلة
+                  {apkUpdateModal.phase === 'downloading'
+                    ? 'جاري تنزيل التحديث...'
+                    : apkUpdateModal.phase === 'permission_required'
+                    ? 'مطلوب إذن تثبيت التحديث'
+                    : apkUpdateModal.phase === 'error'
+                    ? 'تعذر تنزيل التحديث'
+                    : 'جاهز لتثبيت التحديث'}
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => setApkUpdateModal(null)}
-                  aria-label="إغلاق"
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                {apkUpdateModal.phase !== 'downloading' && (
+                  <button
+                    type="button"
+                    onClick={() => setApkUpdateModal(null)}
+                    aria-label="إغلاق"
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                )}
               </div>
 
               <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 space-y-1.5 text-xs">
@@ -1573,17 +1689,77 @@ export default function App() {
                 </div>
               )}
 
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                بما أن التطبيق يعمل كنسخة أندرويد مستقلة (Standalone APK) بملفاته المحلية، يرجى تثبيت ملف APK المحدّث فوق النسخة الحالية؛ وستبقى جميع بياناتك المحاسبية المحلية والسحابية محفوظة بالكامل.
-              </p>
+              {apkUpdateModal.phase === 'downloading' && (
+                <div className="space-y-2">
+                  <div className="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-teal-600 transition-all duration-200 rounded-full"
+                      style={{ width: `${Math.max(8, apkUpdateModal.progress)}%` }}
+                    />
+                  </div>
+                  <p className="text-xs text-center font-num font-semibold text-teal-700 dark:text-teal-300">
+                    {apkUpdateModal.progress > 0
+                      ? `جاري التحميل... ${apkUpdateModal.progress}%`
+                      : 'جاري الاتصال وتنزيل حزمة التحديث...'}
+                  </p>
+                </div>
+              )}
 
-              <button
-                type="button"
-                onClick={() => setApkUpdateModal(null)}
-                className="w-full min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors"
-              >
-                حسناً
-              </button>
+              {apkUpdateModal.phase === 'permission_required' && (
+                <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3 leading-relaxed">
+                  تم تنزيل التحديث بنجاح. يرجى تفعيل خيار «السماح بتثبيت التطبيقات من هذا المصدر» في الشاشة التي فُتحت، ثم الرجوع والضغط على زر «إكمال التثبيت الآن».
+                </p>
+              )}
+
+              {apkUpdateModal.phase === 'ready' && (
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  تم تنزيل التحديث وفتح نافذة تثبيت أندرويد. اضغط «تثبيت» لتحديث التطبيق فوراً وستبقى جميع بياناتك المحاسبية المحلية والسحابية محفوظة بالكامل.
+                </p>
+              )}
+
+              {apkUpdateModal.phase === 'error' && (
+                <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-xl p-3 leading-relaxed">
+                  {apkUpdateModal.errorMessage || 'تعذر تنزيل التحديث حالياً.'}
+                </p>
+              )}
+
+              <div className="flex gap-2">
+                {(apkUpdateModal.phase === 'permission_required' || apkUpdateModal.phase === 'ready') && (
+                  <button
+                    type="button"
+                    onClick={() => void handleInstallReadyApk()}
+                    className="flex-1 min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors"
+                  >
+                    {apkUpdateModal.phase === 'permission_required'
+                      ? 'إكمال التثبيت الآن'
+                      : 'فتح نافذة التثبيت مجدداً'}
+                  </button>
+                )}
+                {apkUpdateModal.phase === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void runNativeApkDownloadAndInstall(
+                        apkUpdateModal.apkUrl,
+                        apkUpdateModal.version,
+                        apkUpdateModal.notes
+                      )
+                    }
+                    className="flex-1 min-h-[44px] rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors"
+                  >
+                    إعادة المحاولة
+                  </button>
+                )}
+                {apkUpdateModal.phase !== 'downloading' && (
+                  <button
+                    type="button"
+                    onClick={() => setApkUpdateModal(null)}
+                    className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-semibold transition-colors"
+                  >
+                    إغلاق
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
