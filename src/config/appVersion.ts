@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 export const APP_BUILD_NUMBER = 1;
 export const DEFAULT_APK_UPDATE_URL =
   'https://github.com/akram2021kimo-droid/al-ghaith-app/releases/latest/download/app-release.apk';

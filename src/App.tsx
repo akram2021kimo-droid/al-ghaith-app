@@ -393,7 +393,7 @@ export default function App() {
       } catch (err) {
         const rawMsg = err instanceof Error ? err.message : '';
         const friendlyError = rawMsg.includes('HTTP 404')
-          ? 'لم يُعثر على ملف التحديث المنشور بعد؛ يرجى التأكد من نشر نسخة APK في GitHub Releases أو ضبط رابط التحديث في لوحة الإدارة.'
+          ? 'لا يوجد تحديث حالياً انت تستخدم اخر اصدار'
           : 'تعذر تنزيل ملف التحديث حالياً، يرجى التحقق من الاتصال بالإنترنت والمحاولة مرة أخرى.';
         setApkUpdateModal((prev) =>
           prev
