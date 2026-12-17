@@ -19,7 +19,7 @@ const ADMIN_INBOX_EMAIL = 'akram2021kimo@gmail.com';
 
 const EMAILJS_SERVICE_ID = 'service_jkwn57e';
 const EMAILJS_TEMPLATE_ID = 'template_nejv8nj';
-const EMAILJS_PUBLIC_KEY = 'QxKu8jZmeEt274_f';
+const EMAILJS_PUBLIC_KEY = 'QxKu8IJZmeEt274_f';
 
 // Initialize EmailJS public key once
 try {
@@ -53,26 +53,7 @@ export async function sendSupportContactMessage(
   const senderName = (user.displayName || user.email || 'مستخدم حسابات سلة').trim().slice(0, 120);
   const title = `رسالة دعم من تطبيق حسابات سلة (${senderName})`;
 
-  // 1. Send instant email via EmailJS (Service ID, Template ID, Public Key)
-  try {
-    await emailjs.send(
-      EMAILJS_SERVICE_ID,
-      EMAILJS_TEMPLATE_ID,
-      {
-        title: title,
-        name: senderName,
-        email: senderEmail || 'no-reply@hesabat-salla.app',
-        message: cleanMessage,
-        recipient: ADMIN_INBOX_EMAIL,
-      },
-      EMAILJS_PUBLIC_KEY
-    );
-  } catch (err) {
-    console.error('EmailJS send failed:', err);
-    throw new Error('emailjs_failed');
-  }
-
-  // 2. Also persist message in Firestore supportMessages collection for system record
+  // 1. Persist message in Firestore supportMessages collection first so Admin Inbox always receives it
   try {
     await setDoc(doc(db, 'supportMessages', messageId), {
       id: messageId,
@@ -86,6 +67,25 @@ export async function sendSupportContactMessage(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `supportMessages/${messageId}`);
+  }
+
+  // 2. Send instant email via EmailJS (Service ID, Template ID, Public Key)
+  try {
+    await emailjs.send(
+      EMAILJS_SERVICE_ID,
+      EMAILJS_TEMPLATE_ID,
+      {
+        title: title,
+        name: senderName,
+        email: senderEmail || 'no-reply@hesabat-salla.app',
+        message: cleanMessage,
+        recipient: ADMIN_INBOX_EMAIL,
+      },
+      { publicKey: EMAILJS_PUBLIC_KEY }
+    );
+  } catch (err) {
+    console.error('EmailJS send failed:', err);
+    throw new Error('emailjs_failed');
   }
 }
 
